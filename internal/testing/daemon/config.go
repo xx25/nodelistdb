@@ -247,7 +247,7 @@ func (c PingTraceConfig) ResolveToken() (string, error) {
 }
 
 // EmailVerifyConfig controls DNS verification of the mail domains published in
-// nodelist email flags (IEM, IMI, ITX, ISE, IUC, and the non-standard
+// nodelist email flags (IEM, IMI, ITX, ISE, IUC, and FTS-5001 rev 6's
 // EMA/EVY), which backs the /analytics/email report.
 //
 // The check is plain DNS: MX lookup, null-MX and implicit-MX handling, and

@@ -15,7 +15,7 @@ import (
 
 // emailFlagOrder is the presentation order for the email transport flags:
 // IEM first as the address-bearing default, then the remaining FTS-5001
-// methods, then the two non-standard flags seen in real nodelists.
+// rev 4 methods, then the two FTS-5001 rev 6 added.
 var emailFlagOrder = []string{"IEM", "IMI", "ITX", "ISE", "IUC", "EMA", "EVY"}
 
 // emailFlagPresenceSQL builds a predicate that is true when a node advertises
@@ -52,8 +52,8 @@ func anyEmailPresenceSQL() string {
 }
 
 // GetEmailCapableNodes returns nodes on the latest nodelist that advertise
-// mail transport over Internet email (FTS-5001 "Email Flags", plus the
-// non-standard EMA and EVY).
+// mail transport over Internet email (FTS-5001 "Email Flags", EMA and EVY
+// included since rev 6).
 //
 // Address resolution happens in Go rather than SQL: the rules are ordered
 // fallbacks across flags and fields, the stored JSON has two historical

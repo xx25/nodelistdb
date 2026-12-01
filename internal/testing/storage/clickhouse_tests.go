@@ -928,7 +928,7 @@ func (s *ClickHouseStorage) resultToValues(r *models.TestResult) []interface{} {
 		vmodemSysop, vmodemLocation, vmodemAddresses,
 		vmodemDetail, vmodemCallOutcome, vmodemBanner,
 		r.IsOperational, r.HasConnectivityIssues, r.AddressValidated,
-		// INO4 flag (FTS-1038)
+		// INO4 flag (FTS-5001 rev 5+, FRL-1038)
 		r.IPv4Skipped,
 		// IPv4/IPv6 specific fields (54-83)
 		binkpIPv4Tested, binkpIPv4Success, binkpIPv4ResponseMs, binkpIPv4Address, binkpIPv4Error,

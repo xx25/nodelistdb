@@ -68,10 +68,10 @@ func samplePage() emailAnalyticsPage {
 		},
 		{
 			Domain: "fidonet", Zone: 2, Net: 5030, Node: 55,
-			SystemName: "NonStandard_Node", Location: "Praha", SysopName: "D_Sysop",
+			SystemName: "EMA_Node", Location: "Praha", SysopName: "D_Sysop",
 			NodelistDate: date, NodeType: "Node",
 			Capabilities: []emailflags.Capability{
-				{Flag: "EMA", Addresses: []string{"other@example.com"}, Source: emailflags.SourceExplicit, Occurrences: 1,
+				{Flag: "EMA", Standard: true, Addresses: []string{"other@example.com"}, Source: emailflags.SourceExplicit, Occurrences: 1,
 					Malformed: []string{"broken@@thing"}},
 			},
 		},
@@ -177,7 +177,7 @@ func TestEmailAnalyticsRenders(t *testing.T) {
 		"no such domain",
 		// The reference table explains each flag.
 		"FTS-1025",
-		"non-standard",
+		"FTS-5001 rev 6",
 		// The chart's table view exists (required as contrast relief).
 		"Show the same data as a table",
 	}
@@ -213,8 +213,8 @@ func TestEmailAnalyticsStats(t *testing.T) {
 	if stats.ReceiptCapable != 1 {
 		t.Errorf("ReceiptCapable = %d, want 1 (only the ISE node)", stats.ReceiptCapable)
 	}
-	if stats.NonStandardOnly != 1 {
-		t.Errorf("NonStandardOnly = %d, want 1 (the EMA-only node)", stats.NonStandardOnly)
+	if stats.NonStandardOnly != 0 {
+		t.Errorf("NonStandardOnly = %d, want 0 (EMA is FTS-5001 rev 6)", stats.NonStandardOnly)
 	}
 	if stats.Malformed != 1 {
 		t.Errorf("Malformed = %d, want 1", stats.Malformed)
@@ -237,8 +237,8 @@ func TestEmailAnalyticsStats(t *testing.T) {
 	if got := byFlag["ISE"].Count; got != 1 {
 		t.Errorf("ISE count = %d, want 1", got)
 	}
-	if byFlag["EMA"].Standard || byFlag["EVY"].Standard {
-		t.Error("EMA and EVY must not be marked as FTSC standard flags")
+	if !byFlag["EMA"].Standard || !byFlag["EVY"].Standard {
+		t.Error("EMA and EVY are FTS-5001 rev 6 flags")
 	}
 	if byFlag["IEM"].ReceiptRequired || byFlag["IMI"].ReceiptRequired || byFlag["IUC"].ReceiptRequired {
 		t.Error("only ITX and ISE require receipts")
@@ -342,8 +342,8 @@ func TestEmailAnalyticsFlagsTable(t *testing.T) {
 	}
 
 	// Notes carries the defining document, and receipts only where owed.
-	if !strings.Contains(html, "FTS-5001") || !strings.Contains(html, "non-standard") {
-		t.Error("Notes should distinguish FTS-5001 flags from non-standard ones")
+	if !strings.Contains(html, "FTS-5001") || strings.Contains(html, "non-standard") {
+		t.Error("Notes should name FTS-5001 for every email flag, none as non-standard")
 	}
 	if got := strings.Count(html, ">receipts</span>"); got != 2 {
 		t.Errorf("receipts marked on %d flags, want 2 (ITX and ISE only)", got)

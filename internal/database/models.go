@@ -138,7 +138,7 @@ func (p *ProtocolMap) UnmarshalJSON(data []byte) error {
 }
 
 // EmailProtocolMap maps an email capability flag (IEM, IMI, ITX, ISE, IUC,
-// and the non-standard EMA/EVY) to every occurrence of that flag on the
+// and rev 6's EMA/EVY) to every occurrence of that flag on the
 // nodelist line. A flag may legitimately repeat with different addresses for
 // multihomed systems (FTS-5001 rev 4), so all occurrences are kept.
 type EmailProtocolMap map[string][]EmailProtocolDetail

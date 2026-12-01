@@ -89,13 +89,13 @@ func GetFlagDescriptions() map[string]FlagInfo {
 		"IUC": {Category: "internet", HasValue: true, Description: "UUencoding of mail bundles"},
 		"ISE": {Category: "internet", HasValue: true, Description: "SEAT protocol (FTS-1025), return receipts required within 24h; should accompany IUC and/or IMI"},
 
-		// Observed in real nodelists but defined by no FTSC document.
-		"EMA": {Category: "internet", HasValue: true, Description: "Email transport, method unspecified (non-standard, not defined by FTSC)"},
-		"EVY": {Category: "internet", HasValue: true, Description: "Voyager-compatible email transport (non-standard, not defined by FTSC)"},
+		// Email protocols added by FTS-5001 rev 6 (2017-08-13).
+		"EVY": {Category: "internet", HasValue: true, Description: "Voyager-compatible email transport (FTS-5001 rev 6)"},
+		"EMA": {Category: "internet", HasValue: true, Description: "Email transport by a method none of the other email flags defines (FTS-5001 rev 6)"},
 
-		// Internet information flags
+		// Internet information flags (FTS-5001 rev 6 section 5.9.3; INO4 since rev 5)
 		"ICM":  {Category: "internet", HasValue: false, Description: "Internet Continuous Mail - accepts IP connections 24 hours"},
-		"INO4": {Category: "internet", HasValue: false, Description: "No IPv4 capability - IPv6 only (non-standard)"},
+		"INO4": {Category: "internet", HasValue: false, Description: "No IPv4 - an otherwise IP capable node that cannot accept incoming IPv4 connections (FRL-1038)"},
 
 		// Capability flags
 		"CM": {Category: "capability", HasValue: false, Description: "Continuous Mail - system accepts mail 24 hours"},

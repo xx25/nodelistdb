@@ -13,8 +13,8 @@ import (
 // EmailFlagReference describes one email flag for the on-page reference table.
 type EmailFlagReference struct {
 	Flag string
-	// Standard is true for the five flags FTS-5001 defines. EMA and EVY are
-	// observed in real nodelists but appear in no FTSC document.
+	// Standard is true for the flags FTS-5001 defines: all seven since rev 6
+	// added EVY and EMA.
 	Standard bool
 	// ReceiptRequired marks the flags FTS-5001 requires to answer with a
 	// receipt within 24 hours.
@@ -28,7 +28,8 @@ type EmailFlagReference struct {
 }
 
 // emailFlagReferences is the static per-flag documentation, in presentation
-// order. Descriptions paraphrase FTS-5001 rev 4 section "Email Flags".
+// order. Descriptions paraphrase FTS-5001 section "Email Flags" (rev 4 for
+// the first five, rev 6 for EMA and EVY).
 var emailFlagReferences = []EmailFlagReference{
 	{
 		Flag:        "IEM",
@@ -59,11 +60,13 @@ var emailFlagReferences = []EmailFlagReference{
 	},
 	{
 		Flag:        "EMA",
-		Description: "Email transport, method unspecified. Not defined by any FTSC document; recorded because it occurs in real nodelists.",
+		Standard:    true,
+		Description: "Email transport by any method the other email flags do not define. Added in FTS-5001 rev 6 (2017); like IEM, it names no wire format.",
 	},
 	{
 		Flag:        "EVY",
-		Description: "Voyager-compatible email transport. Not defined by any FTSC document; recorded because it occurs in real nodelists.",
+		Standard:    true,
+		Description: "Voyager-compatible email transport. Added in FTS-5001 rev 6 (2017); no FTSC wire specification exists for it.",
 	},
 }
 
@@ -89,7 +92,8 @@ type EmailSummaryStats struct {
 	Unresolved int
 	// ReceiptCapable counts nodes advertising ITX or ISE.
 	ReceiptCapable int
-	// NonStandardOnly counts nodes whose only email flags are EMA/EVY.
+	// NonStandardOnly counts nodes whose only email flags FTS-5001 does not
+	// define -- none since rev 6 added EMA and EVY.
 	NonStandardOnly int
 	Malformed       int
 	DistinctDomains int

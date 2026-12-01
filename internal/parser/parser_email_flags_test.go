@@ -99,12 +99,12 @@ func TestEmailFlagResolution(t *testing.T) {
 			want:  "IEM=(unresolved)",
 		},
 		{
-			name:  "non-standard EMA with an address is still reported",
+			name:  "EMA (FTS-5001 rev 6) with an address is reported",
 			flags: "EMA:user@example.net",
 			want:  "EMA=user@example.net(explicit)",
 		},
 		{
-			name:  "non-standard EVY with an address is still reported",
+			name:  "EVY (FTS-5001 rev 6) with an address is reported",
 			flags: "EVY:user@example.net",
 			want:  "EVY=user@example.net(explicit)",
 		},
@@ -394,8 +394,8 @@ func TestEmailFlagSpecProperties(t *testing.T) {
 		{"IMI", true, false, false},
 		{"ITX", true, true, false},
 		{"ISE", true, true, true},
-		{"EMA", false, false, false},
-		{"EVY", false, false, false},
+		{"EMA", true, false, false}, // FTS-5001 rev 6
+		{"EVY", true, false, false}, // FTS-5001 rev 6
 	}
 
 	for _, tt := range tests {

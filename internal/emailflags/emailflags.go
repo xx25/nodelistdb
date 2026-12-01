@@ -1,10 +1,11 @@
 // Package emailflags interprets the FidoNet nodelist flags that advertise mail
 // transport over Internet email.
 //
-// The authority is FTS-5001 rev 4 (10 March 2013), section "Email Flags",
-// which defines exactly five: IEM, ITX, IUC, IMI and ISE. EMA and EVY are
-// recognised here as well because they occur in real nodelists, but they are
-// defined by no FTSC document and are reported as non-standard.
+// The authority is FTS-5001, section "Email Flags". Rev 4 (10 March 2013)
+// defines five: IEM, ITX, IUC, IMI and ISE; rev 6 (13 August 2017, section
+// 5.9.4) adds EVY ("Voyager-compatible") and EMA ("Everything not defined by
+// the aforementioned individual flags"). The line numbers below are rev 4's;
+// rev 6 keeps each rule.
 //
 // Three properties of the standard drive the design:
 //
@@ -36,8 +37,8 @@ const (
 	MethodMIME               // IMI
 	MethodTransX             // ITX
 	MethodSEAT               // ISE
-	MethodVoyager            // EVY, non-standard
-	MethodOther              // EMA, non-standard
+	MethodVoyager            // EVY (FTS-5001 rev 6)
+	MethodOther              // EMA (FTS-5001 rev 6)
 )
 
 // Source records which rule supplied a capability's address.
@@ -82,7 +83,8 @@ func (s Source) String() string {
 // spec describes one recognised email flag.
 type spec struct {
 	method Method
-	// standard is true for the five flags FTS-5001 defines.
+	// standard is true for the flags FTS-5001 defines -- since rev 6 all of
+	// them; kept so a flag seen only in the wild can still be recorded.
 	standard bool
 	// receiptRequired marks the flags FTS-5001 rev 4 lines 506-508 require to
 	// have receipts enabled and answered within 24 hours.
@@ -100,12 +102,12 @@ var specs = map[string]spec{
 	"IMI": {method: MethodMIME, standard: true},
 	"ITX": {method: MethodTransX, standard: true, receiptRequired: true},
 	"ISE": {method: MethodSEAT, standard: true, receiptRequired: true, wireProtocolSpecified: true},
-	"EMA": {method: MethodOther},
-	"EVY": {method: MethodVoyager},
+	"EMA": {method: MethodOther, standard: true},
+	"EVY": {method: MethodVoyager, standard: true},
 }
 
 // order fixes the presentation sequence: IEM first as the address-bearing
-// default, then the standard methods, then the non-standard ones.
+// default, then rev 4's methods, then the two rev 6 added.
 var order = []string{"IEM", "IMI", "ITX", "ISE", "IUC", "EMA", "EVY"}
 
 var orderIndex = func() map[string]int {
