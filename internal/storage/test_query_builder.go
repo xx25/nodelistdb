@@ -11,11 +11,12 @@ func NewTestQueryBuilder() *TestQueryBuilder {
 	return &TestQueryBuilder{}
 }
 
-// ipTestsOnly keeps PSTN dial results out of the internet reachability
-// readers. modem-test writes its calls into node_test_results too, with every
-// IP protocol column false: read as reachability tests they count as failed
-// cycles, and as a node's newest row they report a reachable node as down.
-// Dial results have their own pages (the PSTN analytics and modem-test detail).
+// ipTestsOnly keeps PSTN dial results out of the readers that are about the
+// internet alone: the network-wide trend and the search by protocol. modem-test
+// writes its calls into node_test_results too, with every IP protocol column
+// false, so as a node's newest row a failed dial would report a node that
+// answers on the internet as down. A node's own stats and history do include
+// its dials, each as one test of its own.
 const ipTestsOnly = "NOT modem_tested"
 
 // BuildTestHistoryQuery builds a query to retrieve test history for a specific node (ClickHouse)
@@ -27,7 +28,6 @@ func (tqb *TestQueryBuilder) BuildTestHistoryQuery() string {
 		WHERE zone = ? AND net = ? AND node = ?
 		AND test_time >= now() - INTERVAL ? DAY
 		AND (? = '' OR domain = ?)
-		AND ` + ipTestsOnly + `
 		ORDER BY test_time ASC, hostname_index`)
 }
 
@@ -77,6 +77,9 @@ func (tqb *TestQueryBuilder) BuildReachabilityStatsQuery() string {
 		--     back-to-back, where the transition is aggregate(index 0) to the
 		--     next cycle's primary(index 0) and neither the gap nor a repeated
 		--     (hostname_index, is_aggregated) pair would reveal it;
+		--   * either side of a PSTN dial. A dial is a test of its own - one try
+		--     of the node by phone - and must not merge into an IP cycle that
+		--     shares its second;
 		--   * either side of an AKA-derived row. Such a row is not this node's
 		--     test at all: deriveAKAResults clones ANOTHER node's successful
 		--     result into this partition for a shared host, so letting it share
@@ -102,6 +105,8 @@ func (tqb *TestQueryBuilder) BuildReachabilityStatsQuery() string {
 					OR lagInFrame(is_aggregated, 1, true) OVER seq
 					OR derived_from_address != ''
 					OR lagInFrame(derived_from_address, 1, '') OVER seq != ''
+					OR modem_tested
+					OR lagInFrame(modem_tested, 1, false) OVER seq
 					OR (
 						NOT is_aggregated
 						AND test_time != lagInFrame(test_time, 1, toDateTime(0)) OVER seq
@@ -115,7 +120,6 @@ func (tqb *TestQueryBuilder) BuildReachabilityStatsQuery() string {
 			WHERE zone = ? AND net = ? AND node = ?
 			AND test_time >= now() - INTERVAL ? DAY
 			AND (? = '' OR domain = ?)
-			AND `+ipTestsOnly+`
 			WINDOW seq AS (PARTITION BY domain, zone, net, node ORDER BY test_time, is_aggregated, hostname_index)
 		),
 		-- Fold each cycle the way the daemon's own aggregation does - a protocol
@@ -218,7 +222,12 @@ func (tqb *TestQueryBuilder) BuildReachabilityStatsQuery() string {
 			-- IPv6-only success rates
 			ifNotFinite(avgIf(binkp_ipv6_success, binkp_ipv6_tested AND length(resolved_ipv6) > 0) * 100, 0) as binkp_ipv6_success_rate,
 			ifNotFinite(avgIf(ifcico_ipv6_success, ifcico_ipv6_tested AND length(resolved_ipv6) > 0) * 100, 0) as ifcico_ipv6_success_rate,
-			ifNotFinite(avgIf(telnet_ipv6_success, telnet_ipv6_tested AND length(resolved_ipv6) > 0) * 100, 0) as telnet_ipv6_success_rate
+			ifNotFinite(avgIf(telnet_ipv6_success, telnet_ipv6_tested AND length(resolved_ipv6) > 0) * 100, 0) as telnet_ipv6_success_rate,
+
+			-- PSTN dials: each is one cycle above as well (a connected dial is
+			-- fully successful: there is no IPv6 leg to fail)
+			countIf(modem_tested) as pstn_tests,
+			ifNotFinite(avgIf(modem_success, modem_tested) * 100, 0) as pstn_success_rate
 		FROM ranked
 		GROUP BY domain, zone, net, node`, testSessionWindowSeconds)
 }

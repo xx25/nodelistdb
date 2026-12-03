@@ -41,15 +41,23 @@ func TestReachabilityStatsCycleSemantics(t *testing.T) {
 		want statsTiles
 	}{
 		{
-			name: "PSTN dial results between IP cycles",
-			why: "modem-test writes its calls to the same table; a node read 22 " +
-				"tests at 13.6% for 20 binkp cycles at 15% because two failed " +
-				"dials counted as failed reachability cycles",
+			name: "PSTN dials count as tests of their own",
+			why: "each dial is one try of the node by phone; a connected dial " +
+				"has no IPv6 leg, so it is fully successful",
 			rows: []fixtureRow{
 				{ts: "10:00:00", idx: 0, operational: true, ipv6OK: true},
 				{ts: "10:30:00", idx: -1, modem: true},
 				{ts: "11:00:00", idx: 0, operational: false},
-				{ts: "12:00:00", idx: -1, modem: true},
+				{ts: "12:00:00", idx: -1, modem: true, operational: true},
+			},
+			want: statsTiles{total: 4, fully: 2, partial: 0, failed: 2, rate: 50},
+		},
+		{
+			name: "dial in the same second as an IP cycle",
+			why:  "a dial must not merge into an IP cycle that shares its timestamp",
+			rows: []fixtureRow{
+				{ts: "10:00:00", idx: 0, operational: false},
+				{ts: "10:00:00", idx: -1, modem: true, operational: true},
 			},
 			want: statsTiles{total: 2, fully: 1, partial: 0, failed: 1, rate: 50},
 		},
@@ -231,12 +239,12 @@ func (r fixtureRow) values() string {
 	return fmt.Sprintf("('fidonet',2,999,1,'%s%s',%d,%s,%s,'%s',['192.0.2.1'],%s,"+
 		"%s,%s,%s,%s,%s,%s,10,"+
 		"%s,%s,%s,%s,%s,%s,10,"+
-		"%s,%s,%s,%s,%s,%s,10,%s)",
+		"%s,%s,%s,%s,%s,%s,10,%s,%s)",
 		fixtureDate, r.ts, r.idx, b(r.aggregated), b(r.operational), r.derivedFrom, v6,
 		ip, b(r.operational), ip, b(r.operational), ip, b(r.ipv6OK),
 		ip, b(r.operational), ip, b(r.operational), ip, b(r.ipv6OK),
 		ip, b(r.operational), ip, b(r.operational), ip, b(r.ipv6OK),
-		b(r.modem))
+		b(r.modem), b(r.modem && r.operational))
 }
 
 // runStatsQuery creates a throwaway in-process table, inserts the fixture and
@@ -255,7 +263,7 @@ func runStatsQuery(t *testing.T, bin string, rows []fixtureRow) (statsTiles, err
 	ifcico_ipv6_tested Bool, ifcico_ipv6_success Bool, ifcico_response_ms UInt32,
 	telnet_tested Bool, telnet_success Bool, telnet_ipv4_tested Bool, telnet_ipv4_success Bool,
 	telnet_ipv6_tested Bool, telnet_ipv6_success Bool, telnet_response_ms UInt32,
-	modem_tested Bool
+	modem_tested Bool, modem_success Bool
 ) ENGINE = Memory;`
 
 	values := make([]string, 0, len(rows))

@@ -41,6 +41,7 @@ var testResultColumnGroups = [][]string{
 	{"is_operational", "has_connectivity_issues", "address_validated"},
 	{"tested_hostname", "hostname_index", "is_aggregated"},
 	{"total_hostnames", "hostnames_tested", "hostnames_operational"},
+	{"modem_tested", "modem_success", "modem_dial_time_ms", "modem_connect_speed", "modem_error"},
 	{"ftp_anon_success", "domain", "derived_from_address"},
 }
 

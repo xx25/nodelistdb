@@ -60,6 +60,8 @@ func (r *ReachabilityOperations) GetNodeReachabilityStats(ctx context.Context, z
 		&stats.BinkPIPv6SuccessRate,
 		&stats.IfcicoIPv6SuccessRate,
 		&stats.TelnetIPv6SuccessRate,
+		&stats.PSTNTests,
+		&stats.PSTNSuccessRate,
 	)
 
 	if err != nil {

@@ -302,8 +302,17 @@
                         <div class="stat-value {{if ge .Stats.SuccessRate 80.0}}success{{else if ge .Stats.SuccessRate 50.0}}warning{{else}}danger{{end}}">
                             {{printf "%.1f" .Stats.SuccessRate}}%
                         </div>
-                        <small style="color: #666;">At least one protocol works</small>
+                        <small style="color: #666;">{{if .Stats.PSTNTests}}Internet tests and phone dials together{{else}}At least one protocol works{{end}}</small>
                     </div>
+                    {{if .Stats.PSTNTests}}
+                    <div class="stat-card">
+                        <h4>PSTN (modem)</h4>
+                        <div class="stat-value {{if ge .Stats.PSTNSuccessRate 80.0}}success{{else if ge .Stats.PSTNSuccessRate 50.0}}warning{{else}}danger{{end}}">
+                            {{printf "%.1f" .Stats.PSTNSuccessRate}}%
+                        </div>
+                        <small style="color: #666;">of {{.Stats.PSTNTests}} dial{{if ne .Stats.PSTNTests 1}}s{{end}}</small>
+                    </div>
+                    {{end}}
                     <div class="stat-card">
                         <h4>Avg Response Time</h4>
                         <div class="stat-value">{{printf "%.0f" .Stats.AverageResponseMs}}ms</div>
@@ -475,6 +484,28 @@
                         </thead>
                         <tbody>
                             {{range .History}}
+                            {{if .ModemTested}}
+                            <tr>
+                                <td data-value="{{.TestTime.Unix}}"><a href="/reachability/modem-test?zone={{.Zone}}&net={{.Net}}&node={{.Node}}&time={{.TestTime.Format "2006-01-02T15:04:05Z07:00"}}" style="text-decoration: none; color: #007bff;">{{.TestTime.Format "2006-01-02 15:04:05"}}</a></td>
+                                <td>
+                                    {{if .ModemSuccess}}
+                                    <span class="status-badge operational">Operational</span>
+                                    {{else}}
+                                    <span class="status-badge failed">Failed</span>
+                                    {{end}}
+                                </td>
+                                <td colspan="6">
+                                    {{if .ModemSuccess}}
+                                    <span class="protocol-status success">✓ PSTN dial: connected{{if .ModemConnectSpeed}} at {{.ModemConnectSpeed}} bps{{end}}</span>
+                                    {{else}}
+                                    <span class="protocol-status failed">✗ PSTN dial: {{if .ModemError}}{{.ModemError}}{{else}}failed{{end}}</span>
+                                    {{end}}
+                                    {{if .ModemDialTimeMs}}<small>({{msToSec .ModemDialTimeMs}})</small>{{end}}
+                                </td>
+                                <td><span class="protocol-status untested">-</span></td>
+                                <td></td>
+                            </tr>
+                            {{else}}
                             <tr>
                                 <td data-value="{{.TestTime.Unix}}"><a href="/reachability/test?zone={{.Zone}}&net={{.Net}}&node={{.Node}}&time={{.TestTime.Format "2006-01-02T15:04:05Z07:00"}}{{if .Domain}}&domain={{.Domain}}{{end}}" style="text-decoration: none; color: #007bff;">{{.TestTime.Format "2006-01-02 15:04:05"}}</a></td>
                                 <td>
@@ -591,6 +622,7 @@
                                     {{end}}
                                 </td>
                             </tr>
+                            {{end}}
                             {{end}}
                         </tbody>
                     </table>

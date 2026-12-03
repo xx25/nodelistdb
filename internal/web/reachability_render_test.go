@@ -175,6 +175,39 @@ func TestReachabilityTemplateRendersEveryPayload(t *testing.T) {
 			mustContain: []string{"2:5001/100", "Example BBS"},
 		},
 		{
+			// Per-node history mixing an IP cycle with PSTN dials: a dial row
+			// spans the protocol columns with its own outcome instead of six
+			// N/A cells, links to the modem detail page, and the PSTN card
+			// appears with the blended success rate.
+			name: "node history with PSTN dials",
+			data: map[string]interface{}{
+				"Title":      "Node Reachability History",
+				"Version":    "test",
+				"ActivePage": "reachability",
+				"Zone":       2,
+				"Net":        5001,
+				"Node":       100,
+				"Address":    "2:5001/100",
+				"Days":       30,
+				"History": []storage.NodeTestResult{
+					sampleReachabilityNode(),
+					{Zone: 2, Net: 5001, Node: 100, TestTime: time.Date(2026, 7, 29, 13, 0, 0, 0, time.UTC),
+						HostnameIndex: -1, ModemTested: true, ModemError: "NO CARRIER [remote SIP call ended]", ModemDialTimeMs: 34000},
+					{Zone: 2, Net: 5001, Node: 100, TestTime: time.Date(2026, 7, 29, 14, 0, 0, 0, time.UTC),
+						HostnameIndex: -1, ModemTested: true, ModemSuccess: true, IsOperational: true, ModemConnectSpeed: 33600, ModemDialTimeMs: 21500},
+				},
+				"Stats": &storage.NodeReachabilityStats{Zone: 2, Net: 5001, Node: 100, TotalTests: 3, FullySuccessfulTests: 2, FailedTests: 1,
+					SuccessRate: 66.7, PSTNTests: 2, PSTNSuccessRate: 50},
+				"HasResults": true,
+			},
+			mustContain: []string{
+				"PSTN (modem)", "of 2 dials", "Internet tests and phone dials together",
+				"✗ PSTN dial: NO CARRIER [remote SIP call ended]", "(34.0s)",
+				"✓ PSTN dial: connected at 33600 bps",
+				"/reachability/modem-test?zone=2&net=5001&node=100&time=2026-07-29T13%3a00%3a00Z",
+			},
+		},
+		{
 			// Same handler, node with no test history at all: Stats is nil
 			// because GetNodeReachabilityStats returns nil when the daemon has
 			// not tested the node inside the window, and NodeInfo is nil when

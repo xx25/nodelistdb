@@ -2932,6 +2932,23 @@ components:
         derived_from_address:
           type: string
           description: Omitted when empty.
+        modem_tested:
+          type: boolean
+          description: |
+            True for a PSTN dial written by modem-test. Such a row tests no
+            IP protocol; its outcome is modem_success.
+        modem_success:
+          type: boolean
+          description: The dial connected and the remote mailer answered.
+        modem_dial_time_ms:
+          type: integer
+          description: Time from dialling to carrier or to the failure; 0 when not recorded.
+        modem_connect_speed:
+          type: integer
+          description: Connect speed in bps; 0 when the dial failed.
+        modem_error:
+          type: string
+          description: Why a failed dial failed, e.g. "NO CARRIER"; empty on success and on older rows.
         tested_hostname:
           type: string
         hostname_index:
@@ -2994,6 +3011,14 @@ components:
           type: number
         telnet_ipv6_success_rate:
           type: number
+        pstn_tests:
+          type: integer
+          description: |
+            PSTN dials in the window. Each dial is also one of total_tests and
+            counts toward success_rate, which so cover every way the node was tried.
+        pstn_success_rate:
+          type: number
+          description: Percentage of the PSTN dials that connected; 0 when there were none.
     ReachabilityTrend:
       type: object
       properties:

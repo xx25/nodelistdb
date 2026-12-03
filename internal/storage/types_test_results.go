@@ -149,6 +149,14 @@ type NodeTestResult struct {
 	Domain             string `json:"domain,omitempty"`               // FTN network of the tested identity
 	DerivedFromAddress string `json:"derived_from_address,omitempty"` // non-empty: result derived from this node's direct test
 
+	// PSTN dial result, written by modem-test. A row is either a dial or an
+	// IP test cycle: on a dial every IP protocol field is false.
+	ModemTested       bool   `json:"modem_tested"`
+	ModemSuccess      bool   `json:"modem_success"`
+	ModemDialTimeMs   uint32 `json:"modem_dial_time_ms"`
+	ModemConnectSpeed uint32 `json:"modem_connect_speed"`
+	ModemError        string `json:"modem_error"`
+
 	// Per-hostname testing fields (simplified migration)
 	TestedHostname       string   `json:"tested_hostname"`       // Which hostname was tested
 	HostnameIndex        int32    `json:"hostname_index"`        // -1=legacy, 0=primary, 1+=backup
@@ -195,6 +203,11 @@ type NodeReachabilityStats struct {
 	BinkPIPv6SuccessRate  float64   `json:"binkp_ipv6_success_rate"`  // IPv6-only
 	IfcicoIPv6SuccessRate float64   `json:"ifcico_ipv6_success_rate"` // IPv6-only
 	TelnetIPv6SuccessRate float64   `json:"telnet_ipv6_success_rate"` // IPv6-only
+
+	// PSTN dials. Each dial is also one test in TotalTests and SuccessRate
+	// above, which therefore cover every way the node was tried.
+	PSTNTests       int     `json:"pstn_tests"`
+	PSTNSuccessRate float64 `json:"pstn_success_rate"`
 }
 
 // ReachabilityTrend represents reachability trend over time
