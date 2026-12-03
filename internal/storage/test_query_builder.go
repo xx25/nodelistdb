@@ -11,6 +11,13 @@ func NewTestQueryBuilder() *TestQueryBuilder {
 	return &TestQueryBuilder{}
 }
 
+// ipTestsOnly keeps PSTN dial results out of the internet reachability
+// readers. modem-test writes its calls into node_test_results too, with every
+// IP protocol column false: read as reachability tests they count as failed
+// cycles, and as a node's newest row they report a reachable node as down.
+// Dial results have their own pages (the PSTN analytics and modem-test detail).
+const ipTestsOnly = "NOT modem_tested"
+
 // BuildTestHistoryQuery builds a query to retrieve test history for a specific node (ClickHouse)
 func (tqb *TestQueryBuilder) BuildTestHistoryQuery() string {
 	return applyTestResultColumns(`
@@ -20,6 +27,7 @@ func (tqb *TestQueryBuilder) BuildTestHistoryQuery() string {
 		WHERE zone = ? AND net = ? AND node = ?
 		AND test_time >= now() - INTERVAL ? DAY
 		AND (? = '' OR domain = ?)
+		AND ` + ipTestsOnly + `
 		ORDER BY test_time ASC, hostname_index`)
 }
 
@@ -107,6 +115,7 @@ func (tqb *TestQueryBuilder) BuildReachabilityStatsQuery() string {
 			WHERE zone = ? AND net = ? AND node = ?
 			AND test_time >= now() - INTERVAL ? DAY
 			AND (? = '' OR domain = ?)
+			AND `+ipTestsOnly+`
 			WINDOW seq AS (PARTITION BY domain, zone, net, node ORDER BY test_time, is_aggregated, hostname_index)
 		),
 		-- Fold each cycle the way the daemon's own aggregation does - a protocol
@@ -252,6 +261,7 @@ func (tqb *TestQueryBuilder) BuildReachabilityTrendsQuery() string {
 				), (test_time, is_aggregated, -hostname_index)) AS day_response
 			FROM node_test_results
 			WHERE (? = '' OR domain = ?)
+			AND ` + ipTestsOnly + `
 			GROUP BY domain, zone, net, node, day
 		),
 		carried AS (
@@ -467,6 +477,7 @@ func (tqb *TestQueryBuilder) BuildSearchByReachabilityQuery(protocol string) str
 			FROM node_test_results
 			WHERE test_time >= now() - INTERVAL ? DAY
 			AND (? = '' OR domain = ?)
+			AND ` + ipTestsOnly + `
 		)
 		WHERE rn = 1
 		AND (? = '' OR (? = 'operational' AND is_operational) OR (? = 'failed' AND NOT is_operational))

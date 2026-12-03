@@ -41,6 +41,19 @@ func TestReachabilityStatsCycleSemantics(t *testing.T) {
 		want statsTiles
 	}{
 		{
+			name: "PSTN dial results between IP cycles",
+			why: "modem-test writes its calls to the same table; a node read 22 " +
+				"tests at 13.6% for 20 binkp cycles at 15% because two failed " +
+				"dials counted as failed reachability cycles",
+			rows: []fixtureRow{
+				{ts: "10:00:00", idx: 0, operational: true, ipv6OK: true},
+				{ts: "10:30:00", idx: -1, modem: true},
+				{ts: "11:00:00", idx: 0, operational: false},
+				{ts: "12:00:00", idx: -1, modem: true},
+			},
+			want: statsTiles{total: 2, fully: 1, partial: 0, failed: 1, rate: 50},
+		},
+		{
 			name: "single hostname, three cycles, one failed",
 			why:  "the ordinary case: one row per cycle, counted as written",
 			rows: []fixtureRow{
@@ -196,6 +209,7 @@ type fixtureRow struct {
 	ipv6OK      bool   // the per-protocol IPv6 legs succeeded
 	noIPv6      bool   // this hostname resolved no IPv6 at all
 	derivedFrom string // non-empty: cloned from another node's test via a shared host
+	modem       bool   // a PSTN dial result written by modem-test: no IP protocol tested
 }
 
 type statsTiles struct {
@@ -213,14 +227,16 @@ func (r fixtureRow) values() string {
 	}
 	// Protocol legs mirror the row's overall verdict; the IPv6 legs are what the
 	// fully/partially-failed tiers read.
+	ip := b(!r.modem) // a dial result tests no IP protocol
 	return fmt.Sprintf("('fidonet',2,999,1,'%s%s',%d,%s,%s,'%s',['192.0.2.1'],%s,"+
-		"true,%s,true,%s,true,%s,10,"+
-		"true,%s,true,%s,true,%s,10,"+
-		"true,%s,true,%s,true,%s,10)",
+		"%s,%s,%s,%s,%s,%s,10,"+
+		"%s,%s,%s,%s,%s,%s,10,"+
+		"%s,%s,%s,%s,%s,%s,10,%s)",
 		fixtureDate, r.ts, r.idx, b(r.aggregated), b(r.operational), r.derivedFrom, v6,
-		b(r.operational), b(r.operational), b(r.ipv6OK),
-		b(r.operational), b(r.operational), b(r.ipv6OK),
-		b(r.operational), b(r.operational), b(r.ipv6OK))
+		ip, b(r.operational), ip, b(r.operational), ip, b(r.ipv6OK),
+		ip, b(r.operational), ip, b(r.operational), ip, b(r.ipv6OK),
+		ip, b(r.operational), ip, b(r.operational), ip, b(r.ipv6OK),
+		b(r.modem))
 }
 
 // runStatsQuery creates a throwaway in-process table, inserts the fixture and
@@ -238,7 +254,8 @@ func runStatsQuery(t *testing.T, bin string, rows []fixtureRow) (statsTiles, err
 	ifcico_tested Bool, ifcico_success Bool, ifcico_ipv4_tested Bool, ifcico_ipv4_success Bool,
 	ifcico_ipv6_tested Bool, ifcico_ipv6_success Bool, ifcico_response_ms UInt32,
 	telnet_tested Bool, telnet_success Bool, telnet_ipv4_tested Bool, telnet_ipv4_success Bool,
-	telnet_ipv6_tested Bool, telnet_ipv6_success Bool, telnet_response_ms UInt32
+	telnet_ipv6_tested Bool, telnet_ipv6_success Bool, telnet_response_ms UInt32,
+	modem_tested Bool
 ) ENGINE = Memory;`
 
 	values := make([]string, 0, len(rows))

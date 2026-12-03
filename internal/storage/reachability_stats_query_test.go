@@ -13,6 +13,24 @@ import (
 // aggregated summary. Counting rows made a node with one permanently broken
 // backup hostname look partly unreachable - 2:240/5833 reported 24 tests at a
 // 66.7% success rate for 8 cycles it answered in every time.
+// TestIPReachabilityReadersSkipDialResults pins the modem_tested filter on
+// every reader that treats node_test_results as internet reachability. A PSTN
+// dial row has every IP protocol false: counted, it is a failed cycle, and as
+// a node's newest row it reports a reachable node as down.
+func TestIPReachabilityReadersSkipDialResults(t *testing.T) {
+	qb := &TestQueryBuilder{}
+	for name, query := range map[string]string{
+		"history": qb.BuildTestHistoryQuery(),
+		"stats":   qb.BuildReachabilityStatsQuery(),
+		"trends":  qb.BuildReachabilityTrendsQuery(),
+		"search":  qb.BuildSearchByReachabilityQuery(""),
+	} {
+		if !strings.Contains(query, "AND NOT modem_tested") {
+			t.Errorf("%s query reads PSTN dial results as reachability tests", name)
+		}
+	}
+}
+
 func TestReachabilityStatsQueryCountsCycles(t *testing.T) {
 	query := (&TestQueryBuilder{}).BuildReachabilityStatsQuery()
 

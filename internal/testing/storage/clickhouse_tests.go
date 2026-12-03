@@ -367,6 +367,7 @@ func (s *ClickHouseStorage) GetNodeTestHistory(ctx context.Context, zone, net, n
 			total_hostnames, hostnames_tested, hostnames_operational
 		FROM node_test_results
 		WHERE zone = ? AND net = ? AND node = ? AND (? = '' OR domain = ?)
+		AND NOT modem_tested -- PSTN dial results are not IP tests: see storage.ipTestsOnly
 		ORDER BY test_time DESC, hostname_index`
 
 	if limit > 0 {
