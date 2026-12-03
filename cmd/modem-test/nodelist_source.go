@@ -32,6 +32,11 @@ type NodeTarget struct {
 	Flags      []string // General flags (CM, XA, TAN, etc.)
 	ModemFlags []string // Modem capability flags (V34, V32B, etc.)
 	MaxSpeed   uint32   // Maximum baud rate
+
+	// SharedWith are the other nodes listing this same number, such as a
+	// net's /0 entry pointing at its host's line. The number is dialled once
+	// and the result recorded for each of them too. Set by groupByPhone.
+	SharedWith []NodeTarget
 }
 
 // Address returns the FidoNet address string.
@@ -62,6 +67,14 @@ type apiNode struct {
 	PSTNDeadKind    string   `json:"pstn_dead_kind"` // "dead" or "voice"; empty from older servers
 }
 
+// apiNodePhone is the node's number in dialling form, "" when unparseable.
+func apiNodePhone(n apiNode) string {
+	if n.PhoneNormalized != "" {
+		return n.PhoneNormalized
+	}
+	return modemPkg.NormalizePhone(n.Phone)
+}
+
 // FetchPSTNNodes fetches PSTN nodes from the NodelistDB API.
 func FetchPSTNNodes(apiURL string, timeout time.Duration, log *TestLogger) ([]NodeTarget, error) {
 	nodes, _, err := FetchPSTNNodesWithCount(apiURL, timeout, log)
@@ -90,19 +103,36 @@ func FetchPSTNNodesWithCount(apiURL string, timeout time.Duration, log *TestLogg
 	}
 
 	nodes := make([]NodeTarget, 0, len(apiResp.Nodes))
-	deadSkipped, voiceSkipped := 0, 0
+	// A mark on any node listing a number holds for the number: a voice line
+	// marked under a host is the same telephone under its /0 entry.
+	deadPhones := make(map[string]string)
 	for _, n := range apiResp.Nodes {
 		if n.IsPSTNDead {
+			kind := n.PSTNDeadKind
+			if kind == "" {
+				kind = pstnMarkKindDead
+			}
+			if prev := deadPhones[apiNodePhone(n)]; prev != pstnMarkKindVoice {
+				deadPhones[apiNodePhone(n)] = kind
+			}
+		}
+	}
+	deadSkipped, voiceSkipped := 0, 0
+	for _, n := range apiResp.Nodes {
+		phone := apiNodePhone(n)
+		if kind, dead := deadPhones[phone]; dead && phone != "" {
 			deadSkipped++
-			if n.PSTNDeadKind == pstnMarkKindVoice {
+			if kind == pstnMarkKindVoice {
 				voiceSkipped++
 			}
 			continue
 		}
-
-		phone := n.PhoneNormalized
-		if phone == "" {
-			phone = modemPkg.NormalizePhone(n.Phone)
+		if n.IsPSTNDead {
+			deadSkipped++ // marked, but no usable number to extend the mark to
+			if n.PSTNDeadKind == pstnMarkKindVoice {
+				voiceSkipped++
+			}
+			continue
 		}
 		if phone == "" {
 			continue // Skip nodes with unparseable phones
@@ -322,13 +352,66 @@ func FilterByPrefix(nodes []NodeTarget, prefix string) []NodeTarget {
 // BuildNodeLookupByPhone creates a map from normalized phone to NodeTarget.
 // If multiple nodes share a phone, the first one wins (they share the same line).
 func BuildNodeLookupByPhone(nodes []NodeTarget) map[string]*NodeTarget {
-	lookup := make(map[string]*NodeTarget, len(nodes))
-	for i := range nodes {
-		if _, exists := lookup[nodes[i].Phone]; !exists {
-			lookup[nodes[i].Phone] = &nodes[i]
-		}
+	grouped := groupByPhone(nodes)
+	lookup := make(map[string]*NodeTarget, len(grouped))
+	for i := range grouped {
+		lookup[grouped[i].Phone] = &grouped[i]
 	}
 	return lookup
+}
+
+// groupByPhone folds nodes listing the same number into one target, so the
+// number is dialled once. The target is the first ordinary node of the group
+// (a coordinator's /0 entry usually lists its own node's line, whose flags
+// describe the line); the rest go into its SharedWith. Groups keep the order
+// of their first member, and targets that were grouped before are regrouped
+// without losing their members.
+func groupByPhone(nodes []NodeTarget) []NodeTarget {
+	index := make(map[string]int)
+	var groups [][]NodeTarget
+	for _, n := range nodes {
+		members := append([]NodeTarget{n}, n.SharedWith...)
+		for _, m := range members {
+			m.SharedWith = nil
+			i, ok := index[m.Phone]
+			if !ok {
+				i = len(groups)
+				index[m.Phone] = i
+				groups = append(groups, nil)
+			}
+			if !containsAddress(groups[i], m.Address()) {
+				groups[i] = append(groups[i], m)
+			}
+		}
+	}
+
+	out := make([]NodeTarget, 0, len(groups))
+	for _, g := range groups {
+		pick := 0
+		for i, m := range g {
+			if m.Node != 0 {
+				pick = i
+				break
+			}
+		}
+		target := g[pick]
+		for i, m := range g {
+			if i != pick {
+				target.SharedWith = append(target.SharedWith, m)
+			}
+		}
+		out = append(out, target)
+	}
+	return out
+}
+
+func containsAddress(nodes []NodeTarget, addr string) bool {
+	for i := range nodes {
+		if nodes[i].Address() == addr {
+			return true
+		}
+	}
+	return false
 }
 
 // UniquePhones returns deduplicated phone numbers preserving order.
@@ -395,6 +478,7 @@ func waitForCallWindow(ctx context.Context, target time.Time, nodeAddr, nodeName
 // The goroutine exits when all nodes have been emitted or ctx is cancelled.
 func ScheduleNodes(ctx context.Context, nodes []NodeTarget, operatorsForPhone func(string) []OperatorConfig, log *TestLogger) <-chan phoneJob {
 	jobs := make(chan phoneJob, 100)
+	nodes = groupByPhone(nodes) // one call per number, whoever lists it
 
 	go func() {
 		defer close(jobs)
@@ -471,7 +555,7 @@ func ScheduleNodes(ctx context.Context, nodes []NodeTarget, operatorsForPhone fu
 				}
 			}
 
-			// Emit ONE job per node with operator list for failover
+			// Emit ONE job per number with operator list for failover
 			testNum++
 			var ops []OperatorConfig
 			if operatorsForPhone != nil {

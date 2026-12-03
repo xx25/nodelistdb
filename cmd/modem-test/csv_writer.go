@@ -27,6 +27,7 @@ type TestRecord struct {
 	ConnectString string
 	EMSITime      time.Duration
 	EMSIError     string
+	DialError     string // why a failed dial failed, e.g. "NO CARRIER [remote SIP call ended]"
 
 	// Multi-modem support
 	ModemName string
@@ -348,7 +349,7 @@ func RecordFromTestResult(
 	}
 
 	if emsiErr != nil {
-		rec.EMSIError = "error" // Just flag that error occurred, details in log
+		rec.EMSIError = emsiErr.Error()
 	}
 
 	if emsiInfo != nil {

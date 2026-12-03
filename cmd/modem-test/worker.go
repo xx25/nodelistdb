@@ -242,9 +242,10 @@ func (w *ModemWorker) Run(ctx context.Context) {
 				// Callback for retry attempts - emits result for tracking
 				onRetryAttempt := func(attempt int, dialTime time.Duration, reason, opName, opPrefix string) {
 					retryResult := testResult{
-						success:  false,
-						message:  fmt.Sprintf("Test %d [%s] %s: DIAL FAILED - %s (%.1fs) [attempt %d]", job.testNum, w.name, job.phone, reason, dialTime.Seconds(), attempt),
-						dialTime: dialTime,
+						success:   false,
+						message:   fmt.Sprintf("Test %d [%s] %s: DIAL FAILED - %s (%.1fs) [attempt %d]", job.testNum, w.name, job.phone, reason, dialTime.Seconds(), attempt),
+						dialTime:  dialTime,
+						dialError: reason,
 					}
 
 					// Emit retry result with operator attribution
@@ -259,6 +260,7 @@ func (w *ModemWorker) Run(ctx context.Context) {
 						NodeSystemName: job.nodeSystemName,
 						NodeLocation:   job.nodeLocation,
 						NodeSysop:      job.nodeSysop,
+						NodeTarget:     job.nodeTarget,
 						TestNum:        job.testNum,
 						Result:         retryResult,
 						Timestamp:      time.Now(),
@@ -282,6 +284,7 @@ func (w *ModemWorker) Run(ctx context.Context) {
 						NodeSystemName: job.nodeSystemName,
 						NodeLocation:   job.nodeLocation,
 						NodeSysop:      job.nodeSysop,
+						NodeTarget:     job.nodeTarget,
 						TestNum:        job.testNum,
 						Result:         opResult,
 						Timestamp:      time.Now(),
@@ -318,9 +321,10 @@ func (w *ModemWorker) Run(ctx context.Context) {
 				// Note: opName/opPrefix params unused here since we know the operator from job
 				onRetryAttempt := func(attempt int, dialTime time.Duration, reason, _, _ string) {
 					retryResult := testResult{
-						success:  false,
-						message:  fmt.Sprintf("Test %d [%s] %s: DIAL FAILED - %s (%.1fs) [attempt %d]", job.testNum, w.name, dialPhone, reason, dialTime.Seconds(), attempt),
-						dialTime: dialTime,
+						success:   false,
+						message:   fmt.Sprintf("Test %d [%s] %s: DIAL FAILED - %s (%.1fs) [attempt %d]", job.testNum, w.name, dialPhone, reason, dialTime.Seconds(), attempt),
+						dialTime:  dialTime,
+						dialError: reason,
 					}
 
 					// Emit retry result
@@ -335,6 +339,7 @@ func (w *ModemWorker) Run(ctx context.Context) {
 						NodeSystemName: job.nodeSystemName,
 						NodeLocation:   job.nodeLocation,
 						NodeSysop:      job.nodeSysop,
+						NodeTarget:     job.nodeTarget,
 						TestNum:        job.testNum,
 						Result:         retryResult,
 						Timestamp:      time.Now(),
@@ -443,8 +448,8 @@ func (w *ModemWorker) runTest(ctx context.Context, testNum int, phoneNumber stri
 			case <-ctx.Done():
 				w.log.Info("Cancelled during retry wait")
 				return testResult{
-					success: false,
-					message: fmt.Sprintf("Test %d [%s] %s: CANCELLED", testNum, w.name, phoneNumber),
+					cancelled: true,
+					message:   fmt.Sprintf("Test %d [%s] %s: CANCELLED", testNum, w.name, phoneNumber),
 				}
 			}
 		}
@@ -454,8 +459,8 @@ func (w *ModemWorker) runTest(ctx context.Context, testNum int, phoneNumber stri
 		case <-ctx.Done():
 			w.log.Info("Cancelled before dial")
 			return testResult{
-				success: false,
-				message: fmt.Sprintf("Test %d [%s] %s: CANCELLED", testNum, w.name, phoneNumber),
+				cancelled: true,
+				message:   fmt.Sprintf("Test %d [%s] %s: CANCELLED", testNum, w.name, phoneNumber),
 			}
 		default:
 		}
@@ -649,6 +654,7 @@ func (w *ModemWorker) runTest(ctx context.Context, testNum int, phoneNumber stri
 			success:       false,
 			message:       msg,
 			dialTime:      result.DialTime,
+			dialError:     failure,
 			cdrData:       lastCDRData,
 			asteriskCDR:   lastAsteriskCDR,
 			voiceAnswered: report.voiceAnswered,

@@ -588,7 +588,6 @@ func (ao *AnalyticsOperations) GetPSTNCMNodes(ctx context.Context, limit int) ([
 		  AND phone != ''
 		  AND phone != '-Unpublished-'
 		  AND phone != '000-000-000-000'
-		  AND node != 0
 		  AND node_type NOT IN ('Down', 'Hold')
 		ORDER BY zone, net, node
 		LIMIT ?`
@@ -637,7 +636,9 @@ func (ao *AnalyticsOperations) GetPSTNCMNodes(ctx context.Context, limit int) ([
 
 // GetPSTNNodes returns ALL nodes from the latest nodelist that have valid phone numbers.
 // Unlike GetPSTNCMNodes, this includes both CM and non-CM nodes.
-// Excludes Down/Hold nodes, coordinators (node=0), and unpublished/invalid phones.
+// Excludes Down/Hold nodes and unpublished/invalid phones. Coordinator entries
+// (node 0) are included: they are tested like any node, and modem-test dials a
+// number listed by several entries once, recording the result for each.
 // zone=0 returns all zones. An empty domain searches all FTN networks.
 func (ao *AnalyticsOperations) GetPSTNNodes(ctx context.Context, limit int, zone int, domain string) ([]PSTNNode, error) {
 	ao.mu.RLock()
@@ -682,7 +683,6 @@ func (ao *AnalyticsOperations) GetPSTNNodes(ctx context.Context, limit int, zone
 		  AND phone != ''
 		  AND phone != '-Unpublished-'
 		  AND phone != '000-000-000-000'
-		  AND node != 0
 		  AND node_type NOT IN ('Down', 'Hold')`, domainFilter, domainFilter)
 
 	args := []interface{}{}

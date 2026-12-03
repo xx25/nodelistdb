@@ -662,10 +662,14 @@ type persistenceWriters struct {
 	asteriskCDRService *AsteriskCDRService
 	sinks              resultSinks
 	log                *TestLogger
+	modemName          string // recorded as the modem used: single-modem mode has no friendly name
 }
 
 // persistResult performs CDR lookups and writes the result to CSV/databases.
-func persistResult(pw *persistenceWriters, testNum int, phone, nodeAddress, nodeSystemName, nodeLocation, nodeSysop string, result *testResult) {
+//
+// target is the node the number was dialled for, nil when the number did not
+// come from the nodelist; the result is also written for the nodes sharing it.
+func persistResult(pw *persistenceWriters, testNum int, phone, nodeAddress, nodeSystemName, nodeLocation, nodeSysop string, target *NodeTarget, result *testResult) {
 	// Lookup CDR data for VoIP quality metrics (AudioCodes)
 	if cdrData := lookupAudioCodesCDR(context.Background(), pw.cdrService, pw.log, phone, time.Now()); cdrData != nil {
 		result.cdrData = cdrData
@@ -704,9 +708,11 @@ func persistResult(pw *persistenceWriters, testNum int, phone, nodeAddress, node
 			result.cdrData,
 			result.asteriskCDR,
 		)
+		rec.ModemName = pw.modemName
+		rec.DialError = result.dialError
 		rec.VoiceAnswered = result.voiceAnswered
 		rec.FailureDetail = result.failureDetail
-		pw.sinks.writeAll(rec, pw.log)
+		pw.sinks.writeForNodes(rec, target, pw.log)
 	}
 }
 
@@ -756,6 +762,7 @@ func runBatchMode(m *modem.Modem, cfg *Config, log *TestLogger, configFile strin
 		asteriskCDRService: asteriskCDRService,
 		sinks:              sinks,
 		log:                log,
+		modemName:          cfg.Modem.Device,
 	}
 
 	// Stats
@@ -848,9 +855,9 @@ func runBatchMode(m *modem.Modem, cfg *Config, log *TestLogger, configFile strin
 			continue // Don't count, don't write records, don't pause
 		}
 
-		// Not dialled (do-not-call list): reported, but neither a failure
-		// nor a result to store.
-		if result.doNotCall {
+		// Not dialled (do-not-call list) or stopped before a result: reported,
+		// but neither a failure nor a result to store.
+		if result.doNotCall || result.cancelled {
 			results = append(results, result.message)
 			continue
 		}
@@ -861,7 +868,11 @@ func runBatchMode(m *modem.Modem, cfg *Config, log *TestLogger, configFile strin
 		results = append(results, result.message)
 
 		// CDR lookups and persistence (CSV, databases)
-		persistResult(pw, i, currentPhone, currentNodeAddress, currentNodeSystemName, currentNodeLocation, currentNodeSysop, &result)
+		target := currentNodeTarget
+		if target == nil && nodeLookup != nil {
+			target = nodeLookup[currentPhone]
+		}
+		persistResult(pw, i, currentPhone, currentNodeAddress, currentNodeSystemName, currentNodeLocation, currentNodeSysop, target, &result)
 
 		// Update per-phone stats
 		stats := phoneStats[currentPhone]
@@ -927,7 +938,7 @@ func runBatchMode(m *modem.Modem, cfg *Config, log *TestLogger, configFile strin
 				continue
 			}
 
-			if result.doNotCall {
+			if result.doNotCall || result.cancelled {
 				results = append(results, result.message)
 				continue
 			}
@@ -938,7 +949,7 @@ func runBatchMode(m *modem.Modem, cfg *Config, log *TestLogger, configFile strin
 			results = append(results, result.message)
 
 			// CDR lookups and persistence (CSV, databases)
-			persistResult(pw, i, currentPhone, job.nodeAddress, job.nodeSystemName, job.nodeLocation, job.nodeSysop, &result)
+			persistResult(pw, i, currentPhone, job.nodeAddress, job.nodeSystemName, job.nodeLocation, job.nodeSysop, job.nodeTarget, &result)
 
 			if result.success {
 				success++
@@ -992,7 +1003,9 @@ type testResult struct {
 	windowClosed  bool             // true = stopped because call window closed, should retry later
 	voiceAnswered bool             // true = a person answered; the number must never be dialled again
 	failureDetail string           // why a failed dial failed, from the modem's failure report
+	dialError     string           // the dial outcome as reported, e.g. "NO CARRIER [remote SIP call ended]"
 	doNotCall     bool             // true = not dialled: the number is on the do-not-call list
+	cancelled     bool             // true = the run was stopped before a result: not a result for the node
 }
 
 func runSingleTest(ctx context.Context, m *modem.Modem, cfg *Config, log *TestLogger, cdrService *CDRService, asteriskCDRService *AsteriskCDRService, guard *callGuard, testNum int, phoneNumber string, originalPhone string, nodeAvailability *timeavail.NodeAvailability) testResult {
@@ -1024,8 +1037,8 @@ func runSingleTest(ctx context.Context, m *modem.Modem, cfg *Config, log *TestLo
 			case <-ctx.Done():
 				log.Info("Cancelled during retry wait")
 				return testResult{
-					success: false,
-					message: fmt.Sprintf("Test %d [%s]: CANCELLED", testNum, phoneNumber),
+					cancelled: true,
+					message:   fmt.Sprintf("Test %d [%s]: CANCELLED", testNum, phoneNumber),
 				}
 			}
 		}
@@ -1035,8 +1048,8 @@ func runSingleTest(ctx context.Context, m *modem.Modem, cfg *Config, log *TestLo
 		case <-ctx.Done():
 			log.Info("Cancelled before dial")
 			return testResult{
-				success: false,
-				message: fmt.Sprintf("Test %d [%s]: CANCELLED", testNum, phoneNumber),
+				cancelled: true,
+				message:   fmt.Sprintf("Test %d [%s]: CANCELLED", testNum, phoneNumber),
 			}
 		default:
 		}
@@ -1168,11 +1181,14 @@ func runSingleTest(ctx context.Context, m *modem.Modem, cfg *Config, log *TestLo
 		if retryAttempts > 0 {
 			retryInfo = fmt.Sprintf(" [after %d retries]", retryAttempts)
 		}
-		msg := fmt.Sprintf("Test %d [%s]: DIAL FAILED - %s (%.1fs)%s", testNum, phoneNumber, dialFailureText(result.Error, report), result.DialTime.Seconds(), retryInfo)
+		failure := dialFailureText(result.Error, report)
+		msg := fmt.Sprintf("Test %d [%s]: DIAL FAILED - %s (%.1fs)%s", testNum, phoneNumber, failure, result.DialTime.Seconds(), retryInfo)
 		log.Fail("%s", msg)
 		return testResult{
 			success:       false,
 			message:       msg,
+			dialTime:      result.DialTime,
+			dialError:     failure,
 			voiceAnswered: report.voiceAnswered,
 			failureDetail: report.detail,
 		}

@@ -199,6 +199,19 @@ func (w *NodelistDBWriter) WriteRecord(rec *TestRecord) error {
 	return nil
 }
 
+// recordError is the one error string the server keeps per test: the dial
+// outcome when the call never connected, else the EMSI failure.
+func recordError(rec *TestRecord) string {
+	if rec.DialError != "" {
+		return rec.DialError
+	}
+	return rec.EMSIError
+}
+
+// RecordsPerNode marks this sink as keyed by node rather than by call: a
+// number listed by several nodes gets the one call's result under each.
+func (w *NodelistDBWriter) RecordsPerNode() {}
+
 // convertRecord transforms a TestRecord into an API request
 func (w *NodelistDBWriter) convertRecord(rec *TestRecord) nodelistDBResultRequest {
 	// Parse node address (e.g., "2:5020/100") into zone/net/node
@@ -219,7 +232,7 @@ func (w *NodelistDBWriter) convertRecord(rec *TestRecord) nodelistDBResultReques
 		Addresses:      parseAddresses(rec.RemoteAddress),
 		AddressValid:   validateModemAddress(rec.RemoteAddress, rec.NodeAddress),
 		ResponseType:   "", // Not tracked in CLI
-		Error:          rec.EMSIError,
+		Error:          recordError(rec),
 		ConnectSpeed:   uint32(rec.ConnectSpeed),
 		ModemProtocol:  rec.Protocol,
 		PhoneDialed:    rec.Phone,

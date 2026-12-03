@@ -160,9 +160,9 @@ func runBatchModeMulti(cfg *Config, log *TestLogger, configFile string, cdrServi
 				continue
 			}
 
-			// Not dialled (do-not-call list): reported, but neither a
-			// failure nor a result to store.
-			if result.Result.doNotCall {
+			// Not dialled (do-not-call list) or stopped before a result:
+			// reported, but neither a failure nor a result to store.
+			if result.Result.doNotCall || result.Result.cancelled {
 				results = append(results, result.Result.message)
 				statsMu.Unlock()
 				completedCount.Add(1)
@@ -247,9 +247,14 @@ func runBatchModeMulti(cfg *Config, log *TestLogger, configFile string, cdrServi
 					asteriskCDR,
 				)
 				rec.ModemName = result.WorkerName
+				rec.DialError = result.Result.dialError
 				rec.VoiceAnswered = result.Result.voiceAnswered
 				rec.FailureDetail = result.Result.failureDetail
-				sinks.writeAll(rec, log)
+				target := result.NodeTarget
+				if target == nil {
+					target = nodeLookup[result.Phone]
+				}
+				sinks.writeForNodes(rec, target, log)
 			}
 
 			statsMu.Unlock()

@@ -132,7 +132,7 @@ func runFailoverSequence(
 			return FailoverResult{
 				Success:        false,
 				LastOperator:   lastOperator,
-				LastResult:     testResult{success: false, message: "cancelled"},
+				LastResult:     testResult{cancelled: true, message: "cancelled"},
 				TriedOperators: i,
 			}
 		default:
@@ -171,6 +171,16 @@ func runFailoverSequence(
 		if lastResult.windowClosed {
 			return FailoverResult{
 				WindowClosed:   true,
+				LastOperator:   lastOperator,
+				LastResult:     lastResult,
+				TriedOperators: i + 1,
+			}
+		}
+
+		// Stopped before a result: nothing to record, and no reason to ring
+		// the number again through another operator.
+		if lastResult.cancelled {
+			return FailoverResult{
 				LastOperator:   lastOperator,
 				LastResult:     lastResult,
 				TriedOperators: i + 1,
