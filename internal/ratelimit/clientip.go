@@ -46,27 +46,38 @@ func NewClientIPResolver(cidrs []string) (*ClientIPResolver, error) {
 	if len(cidrs) == 0 {
 		cidrs = defaultTrustedProxies
 	}
-	r := &ClientIPResolver{}
-	for _, raw := range cidrs {
+	trusted, err := ParseNetworks(cidrs, "trusted proxy CIDR or IP")
+	if err != nil {
+		return nil, err
+	}
+	return &ClientIPResolver{trusted: trusted}, nil
+}
+
+// ParseNetworks compiles a list of CIDRs ("10.0.0.0/8") and bare addresses
+// ("192.0.2.1", taken as a single-host network). Blank entries are skipped;
+// anything else unparseable is an error naming what kind of entry it was.
+func ParseNetworks(entries []string, what string) ([]*net.IPNet, error) {
+	var nets []*net.IPNet
+	for _, raw := range entries {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {
 			continue
 		}
 		if _, netw, err := net.ParseCIDR(raw); err == nil {
-			r.trusted = append(r.trusted, netw)
+			nets = append(nets, netw)
 			continue
 		}
 		ip := net.ParseIP(raw)
 		if ip == nil {
-			return nil, &net.ParseError{Type: "trusted proxy CIDR or IP", Text: raw}
+			return nil, &net.ParseError{Type: what, Text: raw}
 		}
 		bits := 32
 		if ip.To4() == nil {
 			bits = 128
 		}
-		r.trusted = append(r.trusted, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+		nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
 	}
-	return r, nil
+	return nets, nil
 }
 
 // trustedAddr reports whether ip is one of the configured proxies.

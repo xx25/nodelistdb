@@ -111,6 +111,7 @@ query_budget:
 rate_limit:
   enabled: true                # Set false to turn the limiter off entirely
   # trusted_proxies: []        # CIDRs or IPs; empty = loopback only
+  # exempt_clients: []         # CIDRs or IPs never limited (your own machines)
   expensive_rps: 0.1           # 6 heavy pages per minute, sustained
   expensive_burst: 10          # ...with room for a reader clicking around
   download_rps: 5

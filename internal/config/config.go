@@ -213,6 +213,7 @@ func validateAnonListeners(listeners []AnonListener) error {
 type RateLimitConfig struct {
 	Enabled        *bool    `yaml:"enabled,omitempty"`         // nil = on
 	TrustedProxies []string `yaml:"trusted_proxies,omitempty"` // empty = loopback
+	ExemptClients  []string `yaml:"exempt_clients,omitempty"`  // CIDRs/IPs never limited
 	ExpensiveRPS   float64  `yaml:"expensive_rps,omitempty"`   // sustained, heavy pages
 	ExpensiveBurst float64  `yaml:"expensive_burst,omitempty"`
 	DefaultRPS     float64  `yaml:"default_rps,omitempty"`
@@ -593,6 +594,13 @@ func (c *Config) validate() error {
 			if _, _, err := net.ParseCIDR(cidr); err != nil {
 				if net.ParseIP(strings.TrimSpace(cidr)) == nil {
 					return fmt.Errorf("invalid rate_limit.trusted_proxies entry %q: want a CIDR or IP", cidr)
+				}
+			}
+		}
+		for _, cidr := range c.RateLimit.ExemptClients {
+			if _, _, err := net.ParseCIDR(cidr); err != nil {
+				if net.ParseIP(strings.TrimSpace(cidr)) == nil {
+					return fmt.Errorf("invalid rate_limit.exempt_clients entry %q: want a CIDR or IP", cidr)
 				}
 			}
 		}

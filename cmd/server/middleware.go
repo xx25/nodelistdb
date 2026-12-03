@@ -116,6 +116,7 @@ func buildRateLimiter(cfg config.RateLimitConfig) (*ratelimit.Middleware, error)
 		slog.Float64("default_rps", rl.Default.Refill),
 		slog.Int("max_keys", rl.MaxKeys),
 		slog.Any("trusted_proxies", trustedProxyNames(cfg.TrustedProxies)),
+		slog.Any("exempt_clients", cfg.ExemptClients),
 	)
 	return m, nil
 }
@@ -141,6 +142,7 @@ func buildAnonLimiter(cfg config.RateLimitConfig, l config.AnonListener) (*ratel
 func rateLimitPolicy(cfg config.RateLimitConfig) (ratelimit.Config, error) {
 	rl := ratelimit.DefaultConfig()
 	rl.TrustedProxies = cfg.TrustedProxies
+	rl.ExemptClients = cfg.ExemptClients
 
 	idle, err := cfg.IdleDuration()
 	if err != nil {

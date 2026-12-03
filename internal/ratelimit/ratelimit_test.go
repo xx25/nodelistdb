@@ -397,3 +397,56 @@ func TestClassesDoNotShareABucket(t *testing.T) {
 		t.Fatalf("download got %d; the classes are sharing a bucket", code)
 	}
 }
+
+// TestExemptClientIsNeverLimited covers the production shape: Caddy on
+// loopback forwards the caller's address, and an operator's own address (or
+// its IPv6 /64) passes however hard it pulls, while a neighbour does not.
+func TestExemptClientIsNeverLimited(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Classes[0].Rate = Rate{Refill: 0.01, Burst: 1}
+	cfg.ExemptClients = []string{"198.51.100.9", "2001:db8:1:2::/64"}
+	m, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := m.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+
+	send := func(peer, xff string) int {
+		req := httptest.NewRequest("GET", "/node/1/2/3", nil)
+		req.RemoteAddr = peer
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	for i := 0; i < 20; i++ {
+		if code := send("127.0.0.1:5000", "198.51.100.9"); code != http.StatusOK {
+			t.Fatalf("exempt IPv4 client got %d on request %d", code, i+1)
+		}
+		if code := send("127.0.0.1:5000", "2001:db8:1:2::abcd"); code != http.StatusOK {
+			t.Fatalf("exempt IPv6 client got %d on request %d", code, i+1)
+		}
+	}
+
+	send("127.0.0.1:5000", "198.51.100.10")
+	if code := send("127.0.0.1:5000", "198.51.100.10"); code != http.StatusTooManyRequests {
+		t.Fatalf("a neighbouring address got %d; the exemption leaked", code)
+	}
+
+	// A direct caller cannot claim the exemption by forging the header.
+	send("203.0.113.7:1", "198.51.100.9")
+	if code := send("203.0.113.7:1", "198.51.100.9"); code != http.StatusTooManyRequests {
+		t.Fatalf("a forged X-Forwarded-For from an untrusted peer got %d", code)
+	}
+}
+
+func TestInvalidExemptClientIsAStartupError(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ExemptClients = []string{"not-an-address"}
+	if _, err := New(cfg); err == nil {
+		t.Fatal("a malformed exempt client entry must not be silently ignored")
+	}
+}

@@ -2,6 +2,7 @@ package ratelimit
 
 import (
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -38,6 +39,13 @@ type Config struct {
 
 	// TrustedProxies are the CIDRs whose forwarding headers are believed.
 	TrustedProxies []string
+
+	// ExemptClients are CIDRs or addresses whose requests are never limited:
+	// the operator's own machines. They are matched against the resolved
+	// client address, so behind a proxy that hides callers (nodelist.5001.ru
+	// sees everyone as 127.0.0.1) an entry here would exempt everybody. They
+	// are ignored under SharedKey, where there is no per-caller address.
+	ExemptClients []string
 
 	// SharedKey, when set, puts every caller in one bucket per class and reads
 	// no forwarding header at all. It is for a listener that only an anonymity
@@ -105,6 +113,7 @@ var logSampleRate = Rate{Refill: 1.0 / 60.0, Burst: 3}
 type Middleware struct {
 	cfg      Config
 	resolver *ClientIPResolver
+	exempt   []*net.IPNet
 	limiter  *Limiter
 
 	allowed  atomic.Uint64
@@ -125,9 +134,14 @@ func New(cfg Config) (*Middleware, error) {
 	if err != nil {
 		return nil, err
 	}
+	exempt, err := ParseNetworks(cfg.ExemptClients, "exempt client CIDR or IP")
+	if err != nil {
+		return nil, err
+	}
 	return &Middleware{
 		cfg:      cfg,
 		resolver: resolver,
+		exempt:   exempt,
 		limiter:  NewLimiter(cfg.MaxKeys, cfg.Idle),
 		logged:   NewLimiter(cfg.MaxKeys, cfg.Idle),
 	}, nil
@@ -160,6 +174,19 @@ func exemptMatch(path, entry string) bool {
 	return path == entry
 }
 
+// exemptClient reports whether ip is one of the operator's exempt clients.
+func (m *Middleware) exemptClient(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	for _, n := range m.exempt {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 // Wrap returns next guarded by the limiter.
 func (m *Middleware) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +198,12 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 
 		key := m.cfg.SharedKey
 		if key == "" {
-			key = Key(m.resolver.ClientIP(r))
+			ip := m.resolver.ClientIP(r)
+			if m.exemptClient(ip) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			key = Key(ip)
 		}
 		// The bucket is per caller AND per class. Sharing one bucket across
 		// classes silently mixes the policies: a reader who spends their
