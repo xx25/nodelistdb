@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/nodelistdb/internal/database"
 	"github.com/nodelistdb/internal/testing/models"
 )
 
@@ -74,16 +75,32 @@ func applyInternetConfig(node *models.Node, configJSON string) {
 	// ("INA:a,INA:b") and each value is a hostname the node answers on, so all
 	// of them are tested. Rows written before INA became a list hold a bare
 	// string.
+	//
+	// Rows parsed before INA ports were split may still hold "host:port"; the
+	// host is what gets resolved, and the port goes to the protocol it belongs
+	// to unless that protocol already names a non-default one.
 	if defaults, ok := config["defaults"].(map[string]interface{}); ok {
+		var inaValues []string
 		switch ina := defaults["INA"].(type) {
 		case string:
-			node.InternetHostnames = appendHostname(node.InternetHostnames, ina)
+			inaValues = []string{ina}
 		case []interface{}:
 			for _, item := range ina {
 				if addr, ok := item.(string); ok {
-					node.InternetHostnames = appendHostname(node.InternetHostnames, addr)
+					inaValues = append(inaValues, addr)
 				}
 			}
+		}
+		inaPort := 0
+		for _, value := range inaValues {
+			host, port := database.SplitINA(value)
+			node.InternetHostnames = appendHostname(node.InternetHostnames, host)
+			if inaPort == 0 {
+				inaPort = port
+			}
+		}
+		if inaPort > 0 {
+			applyLegacyINAPort(node, config, inaPort)
 		}
 	}
 
@@ -95,6 +112,19 @@ func applyInternetConfig(node *models.Node, configJSON string) {
 				node.InfoFlags = append(node.InfoFlags, flagStr)
 			}
 		}
+	}
+}
+
+// applyLegacyINAPort sets the port a stored "INA:host:port" carried on the
+// protocol it belongs to, when that protocol is listed on its default port.
+func applyLegacyINAPort(node *models.Node, config map[string]interface{}, inaPort int) {
+	protocols, _ := config["protocols"].(map[string]interface{})
+	target := database.INAPortProtocol(sortedKeys(protocols))
+	if target == "" {
+		return
+	}
+	if port := node.ProtocolPorts[target]; port == 0 || port == database.DefaultProtocolPorts[target] {
+		node.ProtocolPorts[target] = inaPort
 	}
 }
 

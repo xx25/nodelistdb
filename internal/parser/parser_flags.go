@@ -2,6 +2,7 @@ package parser
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -9,12 +10,7 @@ import (
 )
 
 // defaultPorts contains the standard port numbers for FidoNet internet protocols
-var defaultPorts = map[string]int{
-	"IBN": 24554, // BinkP
-	"ITN": 23,    // Telnet
-	"IFC": 60179, // EMSI over TCP
-	"IFT": 21,    // FTP
-}
+var defaultPorts = database.DefaultProtocolPorts
 
 // parseFlagsWithConfig extracts flags and builds structured internet configuration.
 // It returns a slice of flag strings and a JSON-encoded InternetConfiguration.
@@ -47,6 +43,8 @@ func (p *Parser) parseFlagsWithConfig(flagsStr string) ([]string, []byte) {
 			p.parseFlagWithoutValue(part, &flags, protocols, emailProtocols, &infoFlags)
 		}
 	}
+
+	applyINAPort(defaults, protocols)
 
 	// Build JSON config
 	internetConfig := p.buildInternetConfig(protocols, defaults, emailProtocols, infoFlags)
@@ -181,6 +179,48 @@ func addDefault(defaults database.DefaultAddresses, flagName, flagValue string) 
 		}
 	}
 	defaults[flagName] = append(defaults[flagName], flagValue)
+}
+
+// applyINAPort moves a port written into INA (INA:host:24555) onto the
+// protocol it belongs to, leaving only the host in defaults. The port replaces
+// a default port on entries without their own address, so a bare IBN becomes
+// IBN on 24555 while IBN:24556 or IBN:other.host keep what they say. An
+// explicit IBN:24554 cannot be told from a bare IBN here and also takes the
+// INA port. The first INA carrying a port wins.
+func applyINAPort(defaults database.DefaultAddresses, protocols map[string][]database.InternetProtocolDetail) {
+	inaPort := 0
+	values := defaults["INA"]
+	if len(values) == 0 {
+		return
+	}
+	hosts := make([]string, 0, len(values))
+	for _, value := range values {
+		host, port := database.SplitINA(value)
+		if inaPort == 0 {
+			inaPort = port
+		}
+		if !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	defaults["INA"] = hosts
+	if inaPort == 0 {
+		return
+	}
+
+	names := make([]string, 0, len(protocols))
+	for name := range protocols {
+		names = append(names, name)
+	}
+	target := database.INAPortProtocol(names)
+	if target == "" {
+		return
+	}
+	for i, detail := range protocols[target] {
+		if detail.Address == "" && (detail.Port == 0 || detail.Port == defaultPorts[target]) {
+			protocols[target][i].Port = inaPort
+		}
+	}
 }
 
 // addProtocolDetail adds a protocol detail to the protocols map.

@@ -108,6 +108,82 @@ func TestApplyInternetConfigProtocolPorts(t *testing.T) {
 	}
 }
 
+// Rows stored before the parser split INA ports carry "host:port" in INA. The
+// daemon must resolve the host alone and dial the port on the protocol it
+// belongs to (2:292/8540 "INA:many-glacier.dyndns.org:24555,IBN").
+func TestApplyInternetConfigLegacyINAPort(t *testing.T) {
+	tests := []struct {
+		name       string
+		configJSON string
+		wantHosts  []string
+		wantPorts  map[string]int
+	}{
+		{
+			name:       "port moves to a default-port IBN",
+			configJSON: `{"defaults":{"INA":["many-glacier.dyndns.org:24555"]},"protocols":{"IBN":[{"port":24554}]}}`,
+			wantHosts:  []string{"many-glacier.dyndns.org"},
+			wantPorts:  map[string]int{"IBN": 24555},
+		},
+		{
+			name:       "IBN wins over ITN",
+			configJSON: `{"defaults":{"INA":["bbs.example.org:24556"]},"protocols":{"IBN":[{"port":24554}],"ITN":[{"port":23}]}}`,
+			wantHosts:  []string{"bbs.example.org"},
+			wantPorts:  map[string]int{"IBN": 24556, "ITN": 23},
+		},
+		{
+			name:       "sole protocol takes the port",
+			configJSON: `{"defaults":{"INA":["bbs.example.org:2323"]},"protocols":{"ITN":[{"port":23}]}}`,
+			wantHosts:  []string{"bbs.example.org"},
+			wantPorts:  map[string]int{"ITN": 2323},
+		},
+		{
+			name:       "explicit non-default IBN port is kept",
+			configJSON: `{"defaults":{"INA":["bbs.example.org:24555"]},"protocols":{"IBN":[{"port":24600}]}}`,
+			wantHosts:  []string{"bbs.example.org"},
+			wantPorts:  map[string]int{"IBN": 24600},
+		},
+		{
+			name:       "several protocols without IBN leave ports alone",
+			configJSON: `{"defaults":{"INA":["bbs.example.org:2323"]},"protocols":{"ITN":[{"port":23}],"IFT":[{"port":21}]}}`,
+			wantHosts:  []string{"bbs.example.org"},
+			wantPorts:  map[string]int{"ITN": 23, "IFT": 21},
+		},
+		{
+			name:       "unbracketed IPv6 literal is not split",
+			configJSON: `{"defaults":{"INA":["2001:db8::1"]},"protocols":{"IBN":[{"port":24554}]}}`,
+			wantHosts:  []string{"2001:db8::1"},
+			wantPorts:  map[string]int{"IBN": 24554},
+		},
+		{
+			name:       "bracketed IPv6 literal with port",
+			configJSON: `{"defaults":{"INA":["[2001:db8::1]:24555"]},"protocols":{"IBN":[{"port":24554}]}}`,
+			wantHosts:  []string{"2001:db8::1"},
+			wantPorts:  map[string]int{"IBN": 24555},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			node := &models.Node{}
+			applyInternetConfig(node, tt.configJSON)
+
+			if len(node.InternetHostnames) != len(tt.wantHosts) {
+				t.Fatalf("hostnames = %q, want %q", node.InternetHostnames, tt.wantHosts)
+			}
+			for i := range tt.wantHosts {
+				if node.InternetHostnames[i] != tt.wantHosts[i] {
+					t.Errorf("hostname %d = %q, want %q", i, node.InternetHostnames[i], tt.wantHosts[i])
+				}
+			}
+			for proto, want := range tt.wantPorts {
+				if got := node.GetProtocolPort(proto); got != want {
+					t.Errorf("%s port = %d, want %d", proto, got, want)
+				}
+			}
+		})
+	}
+}
+
 // TestJoinHopsRestoresTheUTCMarker: ping_tests keeps each hop's raw Via
 // line but has no column for the FTS-4009 "UTC" marker, so the flag is
 // re-derived from that line when a ping is read back.
