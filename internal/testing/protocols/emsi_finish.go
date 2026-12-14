@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/xx25/fidomail/pkg/emsi"
 	"github.com/xx25/fidomail/pkg/xfer"
+	"github.com/xx25/go-emsi"
 
 	// The transfer drivers register themselves by their EMSI compatibility
 	// code on import. ZMO and ZAP are the two we offer in EMSI_DAT.

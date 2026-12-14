@@ -8,7 +8,7 @@ import (
 	"github.com/nodelistdb/internal/testing/logging"
 )
 
-// vmpDebugLogger returns the logger fidomail/pkg/vmp writes its per-frame
+// vmpDebugLogger returns the logger the go-vmp library writes its per-frame
 // trace to, or nil when debug output is off.
 //
 // The VMP library takes an *slog.Logger because it depends on nothing but the

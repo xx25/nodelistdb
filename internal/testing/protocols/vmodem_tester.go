@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/nodelistdb/internal/testing/logging"
-	"github.com/xx25/fidomail/pkg/emsi"
-	"github.com/xx25/fidomail/pkg/vmp"
+	"github.com/xx25/go-emsi"
+	"github.com/xx25/go-vmp"
 )
 
 // VModemTester probes a node's announced IVM ("Internet VMODEM") port and
@@ -26,7 +26,7 @@ import (
 // address, system name and sysop — the same identity the other protocol testers
 // collect. Everything else on an IVM port is classified without placing a call.
 //
-// The protocol itself lives in fidomail/pkg/vmp, shared with the mailer that
+// The protocol itself lives in the go-vmp module, shared with the mailer that
 // speaks it in both directions; what stays here is the classification — what
 // is actually running on a port the nodelist flagged IVM.
 type VModemTester struct {
@@ -551,7 +551,7 @@ func (t *VModemTester) emsiOver(ctx context.Context, c net.Conn, expectedAddress
 	return note
 }
 
-// emsiBannerPlaceholder is the system name pkg/emsi substitutes when it gave up
+// emsiBannerPlaceholder is the system name go-emsi substitutes when it gave up
 // on the handshake and read the product name out of the mailer's banner
 // instead. It marks a guess, not an announced identity.
 const emsiBannerPlaceholder = "[Extracted from banner]"

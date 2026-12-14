@@ -2,7 +2,7 @@ package main
 
 import (
 	"github.com/nodelistdb/internal/version"
-	"github.com/xx25/fidomail/pkg/emsi"
+	"github.com/xx25/go-emsi"
 )
 
 // stampEMSIIdentity sets the mailer identity advertised in our outbound

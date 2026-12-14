@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/nodelistdb/internal/testing/timeavail"
-	"github.com/xx25/fidomail/pkg/emsi"
 	"github.com/xx25/fidomail/pkg/modem"
+	"github.com/xx25/go-emsi"
 )
 
 // WorkerResult holds the result of a single test from a worker.

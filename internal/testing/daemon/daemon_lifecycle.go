@@ -7,7 +7,7 @@ import (
 	"github.com/nodelistdb/internal/testing/protocols"
 	"github.com/nodelistdb/internal/testing/services"
 	"github.com/nodelistdb/internal/testing/storage"
-	"github.com/xx25/fidomail/pkg/emsi"
+	"github.com/xx25/go-emsi"
 )
 
 // ReloadConfig reloads the configuration from file

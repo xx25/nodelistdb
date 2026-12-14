@@ -9,7 +9,7 @@ import (
 
 	"github.com/nodelistdb/internal/testing/logging"
 	"github.com/nodelistdb/internal/version"
-	"github.com/xx25/fidomail/pkg/emsi"
+	"github.com/xx25/go-emsi"
 )
 
 // mailerVersion is resolved once: ldflags-injected in release builds,

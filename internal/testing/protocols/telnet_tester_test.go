@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/xx25/fidomail/pkg/emsi"
 	"github.com/xx25/fidomail/pkg/xfer"
+	"github.com/xx25/go-emsi"
 )
 
 // fakeEMSIMailer answers on a loopback port the way a mailer does: telnet

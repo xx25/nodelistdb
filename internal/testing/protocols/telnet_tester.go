@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/nodelistdb/internal/testing/logging"
-	"github.com/xx25/fidomail/pkg/emsi"
+	"github.com/xx25/go-emsi"
 )
 
 // TelnetTester tests the ITN flag: an FTN mailer reachable over telnet.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/xx25/fidomail/pkg/emsi"
+	"github.com/xx25/go-emsi"
 )
 
 // Tester defines the interface for protocol testers

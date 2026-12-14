@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/xx25/fidomail/pkg/emsi"
+	"github.com/xx25/go-emsi"
 	"gopkg.in/yaml.v3"
 )
 
