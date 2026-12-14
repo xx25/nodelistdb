@@ -3,6 +3,7 @@ package parser
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -1640,6 +1641,33 @@ func TestParseLineDetailedFields(t *testing.T) {
 		}
 		if !foundV34 {
 			t.Errorf("V34 not found in modem flags: %v", node.ModemFlags)
+		}
+	})
+
+	// MN is an operating-condition flag (FTS-5001.006 section 5.1: compressed
+	// mail is not processed automatically), listed beside CM, MO and LO. It
+	// says nothing about the modem, and MNP is a different flag.
+	t.Run("MN is not a modem flag", func(t *testing.T) {
+		p := New(false)
+		p.Context.CurrentZone = 1
+		p.Context.CurrentNet = 5001
+
+		line := ",100,BBS,City,Op,Phone,9600,CM,MN,V34,MNP"
+		node, err := p.parseLine(line, time.Now(), 1, "test.txt")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if slices.Contains(node.ModemFlags, "MN") {
+			t.Errorf("MN filed as a modem flag: %v", node.ModemFlags)
+		}
+		if !slices.Contains(node.Flags, "MN") {
+			t.Errorf("MN missing from flags: %v", node.Flags)
+		}
+		for _, want := range []string{"V34", "MNP"} {
+			if !slices.Contains(node.ModemFlags, want) {
+				t.Errorf("%s missing from modem flags: %v", want, node.ModemFlags)
+			}
 		}
 	})
 

@@ -101,7 +101,7 @@ func GetFlagDescriptions() map[string]FlagInfo {
 		"CM": {Category: "capability", HasValue: false, Description: "Continuous Mail - system accepts mail 24 hours"},
 		"MO": {Category: "capability", HasValue: false, Description: "Mailer Only - no human callers accepted"},
 		"LO": {Category: "capability", HasValue: false, Description: "Listed Only - accepts calls only from listed FidoNet nodes"},
-		"MN": {Category: "modem", HasValue: false, Description: "No MNP error correction"},
+		"MN": {Category: "capability", HasValue: false, Description: "Compressed mail packets will not be processed automatically"},
 
 		// File/Update Request Flags (FTS-5001 Section 5.4)
 		// These indicate file request capabilities via Bark and WaZOO protocols
