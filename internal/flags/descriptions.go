@@ -137,7 +137,12 @@ func GetFlagDescriptions() map[string]FlagInfo {
 		"PING":  {Category: "user", HasValue: false, Description: "Ping OK"},
 		"TRACE": {Category: "user", HasValue: false, Description: "Network trace capability - notifies sender when PING messages pass through this node"},
 		"RPK":   {Category: "user", HasValue: false, Description: "Regional Pointlist Keeper"},
-		"RE":    {Category: "user", HasValue: false, Description: "Node exercises some access restrictions"},
+		// The other mail-oriented user flags of FTS-5001 section 6.2
+		"SDS": {Category: "user", HasValue: false, Description: "Software Distribution System"},
+		"SMH": {Category: "user", HasValue: false, Description: "Secure Mail Hub"},
+		"NPK": {Category: "user", HasValue: false, Description: "Net Pointlist Keeper"},
+		"CDP": {Category: "user", HasValue: false, Description: "Accepts points created automatically by the CD-point software"},
+		"RE":  {Category: "user", HasValue: false, Description: "Node exercises some access restrictions"},
 
 		// Mail hour flags (dedicated mail periods)
 		"#01": {Category: "schedule", HasValue: false, Description: "Zone 5 mail hour (01:00-02:00 UTC)"},
