@@ -2,6 +2,8 @@ package parser
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -111,5 +113,87 @@ func TestAProtocolFlagWithAnEmptyValueIsTheBareFlag(t *testing.T) {
 	_, _, config := parseFlagsForTest(t, "IBN:host.example.org:24555")
 	if got := config.Protocols["IBN"]; len(got) != 1 || got[0].Address != "host.example.org" || got[0].Port != 24555 {
 		t.Errorf("IBN with a value: %+v", got)
+	}
+}
+
+// Lists of 1987 to 1992 write Continuous Mail and Mail Only with a colon,
+// some with hours after it. The flag is CM or MO all the same.
+func TestCMAndMOWithAColon(t *testing.T) {
+	const list = ";A FidoNet Nodelist for Friday, January 2, 2026 -- Day number 002 : 12345\r\n" +
+		"Zone,999,Test_Zone,Nowhere,Sysop_One,-Unpublished-,2400,XP:,CM:\r\n" +
+		",1,Mail_Only,Nowhere,Sysop_Two,-Unpublished-,2400,MO:10pm-6am\r\n" +
+		",2,Both,Nowhere,Sysop_Three,-Unpublished-,2400,cm:,MO:\r\n" +
+		",3,Plain,Nowhere,Sysop_Four,-Unpublished-,2400,CM,MO\r\n" +
+		",4,Neither,Nowhere,Sysop_Five,-Unpublished-,2400,CMX,MOX:1,XA,ICM\r\n" +
+		// Among the mail period flags, as the lists' own legend has it.
+		",5,Bell_212,Nowhere,Sysop_Six,-Unpublished-,2400,#CM:XP:\r\n" +
+		",6,Not_Bell_212,Nowhere,Sysop_Seven,-Unpublished-,2400,!CM:\r\n" +
+		",7,A_Mail_Hour,Nowhere,Sysop_Eight,-Unpublished-,2400,#02:,#MO:,##CM\r\n"
+	path := filepath.Join(t.TempDir(), "NODELIST.002")
+	if err := os.WriteFile(path, []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := New(false).ParseFileWithCRC(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		cm, mo bool
+		flags  []string
+	}{
+		{true, false, []string{"XP:", "CM:"}},
+		{false, true, []string{"MO:10pm-6am"}},
+		{true, true, []string{"cm:", "MO:"}},
+		{true, true, []string{"CM", "MO"}},
+		{false, false, []string{"CMX", "MOX:1", "XA"}},
+		{true, false, []string{"#CM:XP:"}},
+		{true, false, []string{"!CM:"}},
+		{false, false, []string{"#02:", "#MO:", "##CM"}},
+	}
+	if len(result.Nodes) != len(want) {
+		t.Fatalf("%d nodes, want %d", len(result.Nodes), len(want))
+	}
+	for i, w := range want {
+		n := result.Nodes[i]
+		if n.IsCM != w.cm || n.IsMO != w.mo {
+			t.Errorf("node %d %v: CM %v, MO %v; want %v, %v", n.Node, n.Flags, n.IsCM, n.IsMO, w.cm, w.mo)
+		}
+		if !slices.Equal(n.Flags, w.flags) {
+			t.Errorf("node %d: flags %v, want %v as written", n.Node, n.Flags, w.flags)
+		}
+	}
+}
+
+// Points go through the same reading: CM and MO with a colon, a modem flag
+// in any case.
+func TestPointFlagsAreReadAsNodeFlagsAre(t *testing.T) {
+	const list = ";A Test pointlist for Friday 02-Jan-2026 -- Day number 002\r\n" +
+		"Boss,999:10/7\r\n" +
+		",1,First_Point,Nowhere,Sysop_One,-Unpublished-,2400,cm:,V32b,V110L\r\n" +
+		",2,Second_Point,Nowhere,Sysop_Two,-Unpublished-,2400,MO:10pm-6am,XA\r\n" +
+		",3,Third_Point,Nowhere,Sysop_Three,-Unpublished-,2400,XA,ibn:24555\r\n"
+	path := filepath.Join(t.TempDir(), "TESTPNT.002")
+	if err := os.WriteFile(path, []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pp := NewPointlistParser(false)
+	pp.ListSource = "test"
+	pp.Year = 2026
+	result, err := pp.ParseFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Points) != 3 {
+		t.Fatalf("%d points, want 3", len(result.Points))
+	}
+	first, second, third := result.Points[0], result.Points[1], result.Points[2]
+	if !first.IsCM || first.IsMO || !slices.Equal(first.ModemFlags, []string{"V32B", "V110L"}) {
+		t.Errorf("first point: CM %v, MO %v, modem flags %v; want CM, not MO, V32B and V110L", first.IsCM, first.IsMO, first.ModemFlags)
+	}
+	if second.IsCM || !second.IsMO {
+		t.Errorf("second point: CM %v, MO %v; want MO only", second.IsCM, second.IsMO)
+	}
+	if !third.HasInet || !slices.Equal(third.Flags, []string{"XA"}) {
+		t.Errorf("third point: has_inet %v, flags %v; want an Internet point with XA left in the flags", third.HasInet, third.Flags)
 	}
 }

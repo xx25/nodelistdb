@@ -421,6 +421,28 @@ func (p *Parser) convertLegacyFlags(flagsStr string) string {
 	return flagsStr
 }
 
+// hasFlagNamed reports whether the flags hold the named flag, alone or with
+// something after a colon. Lists of 1987 to 1992 write Continuous Mail and
+// Mail Only as "CM:" and "MO:", and some give hours ("MO:10pm-6am"); the
+// token stays in the flags as written, and it still says CM or MO.
+//
+// The same lists also write Continuous Mail among the mail period flags, as
+// "#CM:" or "!CM:": their own legend gives "#CM: Accepts mail 24 hours per
+// day", the mark saying whether the modem is Bell 212 compatible. That is
+// CM too. The legend has no such form for MO, and none is read.
+func (p *Parser) hasFlagNamed(flags []string, name string) bool {
+	for _, f := range flags {
+		head, _, _ := strings.Cut(f, ":")
+		if name == "CM" && (strings.HasPrefix(head, "#") || strings.HasPrefix(head, "!")) {
+			head = head[1:]
+		}
+		if strings.EqualFold(head, name) {
+			return true
+		}
+	}
+	return false
+}
+
 // hasFlag checks if a specific flag exists in the flags slice (case-insensitive).
 func (p *Parser) hasFlag(flags []string, flag string) bool {
 	for _, f := range flags {

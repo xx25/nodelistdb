@@ -193,8 +193,8 @@ func (p *Parser) parseLine(line string, nodelistDate time.Time, dayNumber int, f
 	_, _, _, _, _, modemFlags := p.parseAdvancedFlags(flagsStr)
 
 	// Compute boolean flags based on comprehensive flag analysis
-	isCM := p.hasFlag(flags, "CM")
-	isMO := p.hasFlag(flags, "MO")
+	isCM := p.hasFlagNamed(flags, "CM")
+	isMO := p.hasFlagNamed(flags, "MO")
 
 	// Determine internet connectivity from JSON config
 	hasInet := len(internetConfig) > 0 && string(internetConfig) != "null"
