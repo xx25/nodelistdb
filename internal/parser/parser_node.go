@@ -99,6 +99,10 @@ func (p *Parser) parseSpecialNodeType(nodeTypeStr, nodeNumStr string) (string, i
 			node = 0 // Zone coordinator
 			p.Context.CurrentZone = z
 			p.Context.CurrentNet = z
+			// A zone starts outside any region. The entries that follow
+			// are the zone's own until its first Region line; left set,
+			// they would carry the last region of the zone before.
+			p.Context.CurrentRegion = nil
 		} else {
 			return "", 0, 0, 0, nil, err
 		}
