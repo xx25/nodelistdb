@@ -89,3 +89,27 @@ func TestISDNFlagsAreModemFlags(t *testing.T) {
 		t.Errorf("modem flags %v, want %v", modem, want)
 	}
 }
+
+// A protocol flag written with its colon and nothing after it is the bare
+// flag. It used to vanish: neither a protocol nor a plain flag.
+func TestAProtocolFlagWithAnEmptyValueIsTheBareFlag(t *testing.T) {
+	for _, field := range []string{"CM,IBN:,ITN:,IVM:,IP:", "CM,IBN,ITN,IVM,IP"} {
+		flags, _, config := parseFlagsForTest(t, field)
+		if want := []string{"CM"}; !slices.Equal(flags, want) {
+			t.Errorf("%s: plain flags %v, want %v", field, flags, want)
+		}
+		for name, port := range map[string]int{"IBN": 24554, "ITN": 23, "IVM": 0, "IP": 0} {
+			if got := config.Protocols[name]; len(got) != 1 || got[0].Port != port || got[0].Address != "" {
+				t.Errorf("%s: %s %+v, want one entry, no address, port %d", field, name, got, port)
+			}
+		}
+		if len(config.Protocols) != 4 {
+			t.Errorf("%s: protocols %+v", field, config.Protocols)
+		}
+	}
+	// With a value nothing changes.
+	_, _, config := parseFlagsForTest(t, "IBN:host.example.org:24555")
+	if got := config.Protocols["IBN"]; len(got) != 1 || got[0].Address != "host.example.org" || got[0].Port != 24555 {
+		t.Errorf("IBN with a value: %+v", got)
+	}
+}

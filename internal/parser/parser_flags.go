@@ -244,6 +244,15 @@ func (p *Parser) addProtocolDetail(
 	protocols map[string][]database.InternetProtocolDetail,
 ) {
 	detail := database.InternetProtocolDetail{}
+	if flagValue == "" {
+		// "IBN:" with nothing after the colon says what a bare IBN says. It
+		// used to be dropped altogether: not a protocol, not a flag.
+		if defaultPort, ok := defaultPorts[flagName]; ok {
+			detail.Port = defaultPort
+		}
+		protocols[flagName] = append(protocols[flagName], detail)
+		return
+	}
 	if flagValue != "" {
 		addr, port := p.parseProtocolValue(flagValue)
 		if addr != "" {
