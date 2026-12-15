@@ -380,6 +380,19 @@ func TestDetectPointlistFormat(t *testing.T) {
 		{"poss", possFormatSample, PointlistFormatPoss, false},
 		{"z2 extended boss", z2ExtendedBossSample, PointlistFormatBoss, false},
 		{"pvt only", "Boss,2:240/1\nPvt,1,Sys,Loc,Sysop,-Unpublished-,300\n", PointlistFormatPvt, false},
+		// Lines with an empty first field against lines with "Point": the
+		// more common names the list. One stray line does not relabel it: two
+		// of the 1998 lists of region 50 have fifty thousand Point lines and
+		// a single line with an empty first field.
+		{"poss with a stray empty-field line", "Boss,2:240/1\nPoint,1,Sys,Loc,Sysop,-Unpublished-,300\nPoint,2,Sys,Loc,Sysop,-Unpublished-,300\n,broken,line\n", PointlistFormatPoss, false},
+		{"boss with a stray Point line", "Boss,2:240/1\n,1,Sys,Loc,Sysop,-Unpublished-,300\n,2,Sys,Loc,Sysop,-Unpublished-,300\nPoint,3,Sys,Loc,Sysop,-Unpublished-,300\n", PointlistFormatBoss, false},
+		{"as many of one as of the other", "Boss,2:240/1\n,1,Sys,Loc,Sysop,-Unpublished-,300\nPoint,3,Sys,Loc,Sysop,-Unpublished-,300\n", PointlistFormatBoss, false},
+		// Pvt is a keyword on a line of either flavour and does not outvote
+		// them, however many lines carry it: the lists of regions 24 and 31
+		// of 2021 to 2025 are boss lists with most points Pvt.
+		{"boss with most points Pvt", "Boss,2:240/1\n,1,Sys,Loc,Sysop,49-1-2,300\nPvt,2,Sys,Loc,Sysop,-Unpublished-,300\nPvt,3,Sys,Loc,Sysop,-Unpublished-,300\n", PointlistFormatBoss, false},
+		{"poss with most points Pvt", "Boss,2:240/1\nPoint,1,Sys,Loc,Sysop,49-1-2,300\nPvt,2,Sys,Loc,Sysop,-Unpublished-,300\nPvt,3,Sys,Loc,Sysop,-Unpublished-,300\n", PointlistFormatPoss, false},
+		{"boss lines and no points", "Boss,2:240/1\nBoss,2:240/2\n", PointlistFormatBoss, false},
 		{"combined point format", "Zone,2,Europe,Somewhere,Coord,-Unpublished-,300\nHost,240,Net,Loc,Coord,-Unpublished-,300\n,2188,Sys,Loc,Sysop,49-1-2,9600\nPoint,1,PSys,PLoc,PSysop,-Unpublished-,300\n", PointlistFormatPoint, false},
 		{"fakenet", "Host,10000,240/2188,Loc,Coord,-Unpublished-,300\n,1,Sys,Loc,Sysop,-Unpublished-,300\n", PointlistFormatFakenet, false},
 		{"empty", ";A only comments\n", "", true},

@@ -76,12 +76,17 @@ func detectPointlistFormat(lines []string) (string, error) {
 
 	if bossLines > 0 {
 		// Boss family. The three variants share one code path; the label
-		// records the dominant point-line flavour for provenance.
+		// says how the point lines are written. A list writes them either
+		// with an empty first field or with "Point", and whichever most of
+		// its lines have is its flavour: one stray line with an empty first
+		// field used to make a list of fifty thousand "Point," lines a boss
+		// list. "Pvt" is a keyword either flavour may use on a line, so it
+		// names the list only when no line is written the other two ways.
 		switch {
+		case possPoints > emptyFieldPoints:
+			return PointlistFormatPoss, nil
 		case emptyFieldPoints > 0:
 			return PointlistFormatBoss, nil
-		case possPoints > 0:
-			return PointlistFormatPoss, nil
 		case pvtPoints > 0:
 			return PointlistFormatPvt, nil
 		default:
