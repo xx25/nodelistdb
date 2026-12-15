@@ -280,3 +280,47 @@ func TestTheINAPortStaysWithALoneIP(t *testing.T) {
 		t.Errorf("INA %v", got)
 	}
 }
+
+// The list of 1986 puts a colon after its flags and explains them itself:
+// "MO: Mail Only", "XP: Node that supports the extended protocol". They are
+// kept as it wrote them. XP: in particular is not today's XP, and still less
+// XA, which is what it used to be rewritten into; and a flag with hours
+// after it ("MO:10pm-6am") is no longer run together into "MO10pm-6am".
+func TestFlagsOf1986AreKeptAsWritten(t *testing.T) {
+	const list = ";A FidoNet Nodelist for Friday, October 3, 1986 -- Day number 276 : 12345\r\n" +
+		// The first line decides what form the list is taken for.
+		"Zone,999,Test_Zone,Nowhere,Sysop_One,-Unpublished-,2400,XP:\r\n" +
+		",1,Mail_Only,Nowhere,Sysop_Two,-Unpublished-,2400,MO:10pm-6am,XP:\r\n" +
+		",2,Week_Days,Nowhere,Sysop_Three,-Unpublished-,2400,WK:8p-8a,MO:XP:\r\n" +
+		",3,Always,Nowhere,Sysop_Four,-Unpublished-,2400,XP:,CM:\r\n"
+	path := filepath.Join(t.TempDir(), "NODELIST.276")
+	if err := os.WriteFile(path, []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := New(false)
+	result, err := p.ParseFileWithCRC(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.DetectedFormat != Format1986 {
+		t.Fatalf("format %v: the fixture is meant to be taken for the 1986 form", p.DetectedFormat)
+	}
+	want := []struct {
+		cm, mo bool
+		flags  []string
+	}{
+		{false, false, []string{"XP:"}},
+		{false, true, []string{"MO:10pm-6am", "XP:"}},
+		{false, true, []string{"WK:8p-8a", "MO:XP:"}},
+		{true, false, []string{"XP:", "CM:"}},
+	}
+	if len(result.Nodes) != len(want) {
+		t.Fatalf("%d nodes, want %d", len(result.Nodes), len(want))
+	}
+	for i, w := range want {
+		n := result.Nodes[i]
+		if !slices.Equal(n.Flags, w.flags) || n.IsCM != w.cm || n.IsMO != w.mo {
+			t.Errorf("node %d: flags %v, CM %v, MO %v; want %v, %v, %v", n.Node, n.Flags, n.IsCM, n.IsMO, w.flags, w.cm, w.mo)
+		}
+	}
+}

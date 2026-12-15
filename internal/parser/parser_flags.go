@@ -437,14 +437,6 @@ func (p *Parser) parseAdvancedFlags(flagsStr string) ([]string, []string, []stri
 	return allFlags, internetProtocols, internetHostnames, internetPorts, internetEmails, modemFlags
 }
 
-// convertLegacyFlags converts 1986-style flags to modern equivalents.
-func (p *Parser) convertLegacyFlags(flagsStr string) string {
-	for old, new := range p.LegacyFlagMap {
-		flagsStr = strings.ReplaceAll(flagsStr, old, new)
-	}
-	return flagsStr
-}
-
 // hasFlagNamed reports whether the flags hold the named flag, alone or with
 // something after a colon. Lists of 1987 to 1992 write Continuous Mail and
 // Mail Only as "CM:" and "MO:", and some give hours ("MO:10pm-6am"); the

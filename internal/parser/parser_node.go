@@ -175,11 +175,6 @@ func (p *Parser) parseLine(line string, nodelistDate time.Time, dayNumber int, f
 		return nil, err
 	}
 
-	// Apply legacy flag conversions if needed
-	if p.DetectedFormat == Format1986 {
-		flagsStr = p.convertLegacyFlags(flagsStr)
-	}
-
 	// Determine node type and address
 	nodeType, zone, net, node, region, err := p.parseNodeType(nodeTypeStr, nodeNumStr)
 	if err != nil {

@@ -20,7 +20,7 @@ import (
 type NodelistFormat int
 
 const (
-	Format1986 NodelistFormat = iota // XP:, MO:, etc.
+	Format1986 NodelistFormat = iota // flags with a colon after them: XP:, MO:, WK:
 	Format1990                       // XA, MO, basic flags
 	Format2000                       // Internet flags introduced
 	Format2020                       // Modern complex flags
@@ -62,7 +62,6 @@ type Parser struct {
 
 	// Format detection
 	DetectedFormat NodelistFormat
-	LegacyFlagMap  map[string]string
 	ModernFlagMap  map[string]flags.ParserFlagInfo
 
 	// Header parsing patterns
@@ -86,12 +85,6 @@ func New(verbose bool) *Parser {
 		},
 		HeaderPattern: regexp.MustCompile(`^;[AST]\s+(.+)$`),
 		LinePattern:   regexp.MustCompile(`^([^,]*),([^,]+),(.+)$`),
-		LegacyFlagMap: map[string]string{
-			"XP:": "XA", // Extended addressing
-			"MO:": "MO", // Mail Only
-			"LO:": "LO", // Local Only
-			"CM:": "CM", // Continuous Mail
-		},
 		ModernFlagMap: flags.GetParserFlagMap(),
 
 		// Initialize reusable maps with reasonable starting capacity

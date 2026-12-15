@@ -1286,61 +1286,6 @@ func TestHasFlag(t *testing.T) {
 	}
 }
 
-func TestConvertLegacyFlags(t *testing.T) {
-	p := New(false)
-
-	tests := []struct {
-		name   string
-		input  string
-		expect string
-	}{
-		{
-			name:   "XP: to XA",
-			input:  "XP:CM",
-			expect: "XACM",
-		},
-		{
-			name:   "MO: to MO",
-			input:  "MO:test",
-			expect: "MOtest",
-		},
-		{
-			name:   "LO: to LO",
-			input:  "LO:only",
-			expect: "LOonly",
-		},
-		{
-			name:   "CM: to CM",
-			input:  "CM:flag",
-			expect: "CMflag",
-		},
-		{
-			name:   "multiple conversions",
-			input:  "XP:MO:LO:CM:",
-			expect: "XAMOLOCM",
-		},
-		{
-			name:   "no legacy flags",
-			input:  "CM,MO,IBN",
-			expect: "CM,MO,IBN",
-		},
-		{
-			name:   "empty string",
-			input:  "",
-			expect: "",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := p.convertLegacyFlags(tt.input)
-			if result != tt.expect {
-				t.Errorf("convertLegacyFlags(%q) = %q, want %q", tt.input, result, tt.expect)
-			}
-		})
-	}
-}
-
 func TestParseAdvancedFlags(t *testing.T) {
 	p := New(false)
 
