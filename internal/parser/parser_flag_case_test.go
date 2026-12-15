@@ -171,7 +171,8 @@ func TestPointFlagsAreReadAsNodeFlagsAre(t *testing.T) {
 		"Boss,999:10/7\r\n" +
 		",1,First_Point,Nowhere,Sysop_One,-Unpublished-,2400,cm:,V32b,V110L\r\n" +
 		",2,Second_Point,Nowhere,Sysop_Two,-Unpublished-,2400,MO:10pm-6am,XA\r\n" +
-		",3,Third_Point,Nowhere,Sysop_Three,-Unpublished-,2400,XA,ibn:24555\r\n"
+		",3,Third_Point,Nowhere,Sysop_Three,-Unpublished-,2400,XA,ibn:24555\r\n" +
+		",4,Fourth_Point,Nowhere,Sysop_Four,-Unpublished-,2400,XA,UNEC,UVFC\r\n"
 	path := filepath.Join(t.TempDir(), "TESTPNT.002")
 	if err := os.WriteFile(path, []byte(list), 0o644); err != nil {
 		t.Fatal(err)
@@ -183,8 +184,11 @@ func TestPointFlagsAreReadAsNodeFlagsAre(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Points) != 3 {
-		t.Fatalf("%d points, want 3", len(result.Points))
+	if len(result.Points) != 4 {
+		t.Fatalf("%d points, want 4", len(result.Points))
+	}
+	if fourth := result.Points[3]; !slices.Equal(fourth.Flags, []string{"XA", "U", "NEC", "VFC"}) || !slices.Equal(fourth.ModemFlags, []string{"VFC"}) {
+		t.Errorf("fourth point: flags %v, modem flags %v; want the joined marker split", fourth.Flags, fourth.ModemFlags)
 	}
 	first, second, third := result.Points[0], result.Points[1], result.Points[2]
 	if !first.IsCM || first.IsMO || !slices.Equal(first.ModemFlags, []string{"V32B", "V110L"}) {
@@ -321,6 +325,114 @@ func TestFlagsOf1986AreKeptAsWritten(t *testing.T) {
 		n := result.Nodes[i]
 		if !slices.Equal(n.Flags, w.flags) || n.IsCM != w.cm || n.IsMO != w.mo {
 			t.Errorf("node %d: flags %v, CM %v, MO %v; want %v, %v, %v", n.Node, n.Flags, n.IsCM, n.IsMO, w.flags, w.cm, w.mo)
+		}
+	}
+}
+
+// Older lists write the U that starts the user flags onto the first of
+// them: "UNEC" is U and NEC. FTS-5001 section 6.1 says to strip it before
+// looking at the flag. It comes off only from a flag that is known.
+func TestTheUserFlagMarkerJoinedToAFlag(t *testing.T) {
+	flags, modem, config := parseFlagsForTest(t, "CM,XA,UNEC,UVFC,UIBN:host.example.org,UUCP,UFAX,UV32t,UISDNB")
+	if want := []string{"CM", "XA", "U", "NEC", "VFC", "UUCP", "UFAX", "V32t", "UISDNB"}; !slices.Equal(flags, want) {
+		t.Errorf("flags %v\n     want %v", flags, want)
+	}
+	if want := []string{"VFC", "V32T"}; !slices.Equal(modem, want) {
+		t.Errorf("modem flags %v, want %v", modem, want)
+	}
+	if got := config.Protocols["IBN"]; len(got) != 1 || got[0].Address != "host.example.org" {
+		t.Errorf("UIBN with a host: IBN %+v", got)
+	}
+
+	// A line that has its U already does not get another.
+	flags, _, _ = parseFlagsForTest(t, "CM,U,ENC,UNEC,UZEC")
+	if want := []string{"CM", "U", "ENC", "NEC", "ZEC"}; !slices.Equal(flags, want) {
+		t.Errorf("flags %v, want %v", flags, want)
+	}
+	// Also when its own U comes after the joined flag.
+	flags, _, _ = parseFlagsForTest(t, "CM,XA,UNEC,U,VFC")
+	if want := []string{"CM", "XA", "NEC", "U", "VFC"}; !slices.Equal(flags, want) {
+		t.Errorf("flags %v, want %v", flags, want)
+	}
+	// Nor does one with two joined flags get two.
+	flags, _, _ = parseFlagsForTest(t, "UNEC,UREC")
+	if want := []string{"U", "NEC", "REC"}; !slices.Equal(flags, want) {
+		t.Errorf("flags %v, want %v", flags, want)
+	}
+	// What is left must be a flag: these stay as they are.
+	for _, token := range []string{"U", "UU", "UT", "UX", "UUCP", "UTCP", "UK12", "UV34+", "UHUB", "uNEC", "UNECX", "U:NEC"} {
+		flags, modem, config = parseFlagsForTest(t, token)
+		if !slices.Equal(flags, []string{token}) || len(modem) != 0 || len(config.Protocols) != 0 {
+			t.Errorf("%s: flags %v, modem flags %v, protocols %v; want it kept whole", token, flags, modem, config.Protocols)
+		}
+	}
+}
+
+// Which tokens the marker is taken off depends on which flags are known,
+// and what is known is a table kept for other purposes too. The decisions
+// are written out here, so that a change to the table that changes what
+// gets stored in flags is seen for what it is.
+func TestWhichJoinedMarkersAreSplit(t *testing.T) {
+	p := New(false)
+	for token, flag := range map[string]string{
+		// roles and services of FTS-5001 section 6.2
+		"UNEC": "NEC", "UREC": "REC", "UZEC": "ZEC", "UNC": "NC", "URPK": "RPK", "UENC": "ENC",
+		"USDS": "SDS", "USMH": "SMH", "UNPK": "NPK", "UCDP": "CDP", "UPING": "PING",
+		// modem and ISDN flags, in any letter case
+		"UVFC": "VFC", "UV32T": "V32T", "UV32t": "V32t", "UZ19": "Z19", "UV34": "V34", "UH14": "H14",
+		"UISDN": "ISDN", "UV110L": "V110L", "UV120H": "V120H", "UX75": "X75",
+		// Internet flags, with and without a value, and the older names
+		"UIBN": "IBN", "UIBN:host.example.org": "IBN:host.example.org", "UITN": "ITN", "UIP": "IP",
+		"UIMI": "IMI", "UITX": "ITX", "UIEM:sysop@example.org": "IEM:sysop@example.org",
+		"UTEL:2323": "TEL:2323", "UBND:host.example.org": "BND:host.example.org",
+		// the rest of the table
+		"UCM": "CM", "UMO": "MO", "UXA": "XA", "UCM:": "CM:",
+	} {
+		if got, ok := p.joinedUserFlag(token); !ok || got != flag {
+			t.Errorf("%s: %q, %v; want it split into U and %s", token, got, ok, flag)
+		}
+	}
+	for _, token := range []string{
+		// flags in their own right, or not known here
+		"UUCP", "UFAX", "UK12", "UHUB", "UWIN", "UGSDS", "UNSMH", "UISDNB", "UISDNC", "UV34+", "UPN30928",
+		// what is left is too short to be a flag, a value alone, or one letter of the table
+		"U", "UU", "UT", "UX", "UT:5", "UU:x", "U:NEC",
+		// an online-time flag behind the marker is left alone: UTCP and UTUG have that form too
+		"UTis", "UTCP", "UTUG", "UTDN",
+		// only the capital U is the marker
+		"uNEC", "NEC", "XUNEC",
+	} {
+		if got, ok := p.joinedUserFlag(token); ok {
+			t.Errorf("%s: split into U and %s; want it kept whole", token, got)
+		}
+	}
+}
+
+func TestJoinedMarkerEdges(t *testing.T) {
+	// A marker written in lower case is still the line's own marker.
+	flags, _, _ := parseFlagsForTest(t, "CM,UNEC,u")
+	if want := []string{"CM", "NEC", "u"}; !slices.Equal(flags, want) {
+		t.Errorf("flags %v, want %v", flags, want)
+	}
+	// Spaces round the marker.
+	flags, _, _ = parseFlagsForTest(t, "CM, U ,UNEC")
+	if want := []string{"CM", "U", "NEC"}; !slices.Equal(flags, want) {
+		t.Errorf("flags %v, want %v", flags, want)
+	}
+	// An older name behind the marker is read as the older name is.
+	flags, _, config := parseFlagsForTest(t, "CM,UTEL:2323")
+	if want := []string{"CM", "U"}; !slices.Equal(flags, want) {
+		t.Errorf("flags %v, want %v", flags, want)
+	}
+	if got := config.Protocols["ITN"]; len(got) != 1 || got[0].Port != 2323 {
+		t.Errorf("UTEL:2323: ITN %+v", got)
+	}
+	// CM and MO behind the marker count.
+	p := New(false)
+	for field, want := range map[string][2]bool{"XA,UCM:": {true, false}, "XA,UMO": {false, true}, "XA,UNEC": {false, false}} {
+		got, _ := p.parseFlagsWithConfig(field)
+		if cm, mo := p.hasFlagNamed(got, "CM"), p.hasFlagNamed(got, "MO"); cm != want[0] || mo != want[1] {
+			t.Errorf("%s: CM %v, MO %v; want %v, %v", field, cm, mo, want[0], want[1])
 		}
 	}
 }

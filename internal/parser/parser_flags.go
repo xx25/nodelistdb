@@ -30,13 +30,7 @@ func (p *Parser) parseFlagsWithConfig(flagsStr string) ([]string, []byte) {
 	}
 
 	// Parse comma-separated flags
-	parts := strings.Split(flagsStr, ",")
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-
+	for _, part := range p.flagTokens(flagsStr) {
 		// Handle flags with parameters (e.g., INA:hostname, U:time)
 		if colonIndex := strings.Index(part, ":"); colonIndex > 0 {
 			p.parseFlagWithValue(part, colonIndex, &flags, protocols, defaults, emailProtocols)
@@ -51,6 +45,65 @@ func (p *Parser) parseFlagsWithConfig(flagsStr string) ([]string, []byte) {
 	internetConfig := p.buildInternetConfig(protocols, defaults, emailProtocols, infoFlags)
 
 	return flags, internetConfig
+}
+
+// flagTokens splits the flags field at its commas, and undoes one habit of
+// older lists: the U that marks the start of the user flags written onto the
+// first of them with no comma between ("UNEC", "UVFC", "UIBN:host"). FTS-5001
+// section 6.1 deprecates that form and tells a reader to strip the U before
+// looking at the flag.
+//
+// It is taken off only when what is left is a flag this parser knows.
+// Anything else that begins with U ("UUCP", "UFAX") stays whole: a flag in
+// its own right, or one not known here either way. The marker is given back
+// as a U of its own, unless the line has had one already.
+func (p *Parser) flagTokens(flagsStr string) []string {
+	parts := strings.Split(flagsStr, ",")
+	tokens := make([]string, 0, len(parts)+1)
+	// A line may have both: "UNEC,U,VFC". Its own U, wherever it stands,
+	// is the only one it gets.
+	marked := false
+	for _, part := range parts {
+		if strings.EqualFold(strings.TrimSpace(part), "U") {
+			marked = true
+			break
+		}
+	}
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if flag, joined := p.joinedUserFlag(part); joined {
+			if !marked {
+				tokens = append(tokens, "U")
+				marked = true
+			}
+			part = flag
+		}
+		tokens = append(tokens, part)
+	}
+	return tokens
+}
+
+// joinedUserFlag reports whether a token is the user-flag marker written
+// onto a known flag, and returns that flag as written, value and all.
+func (p *Parser) joinedUserFlag(token string) (string, bool) {
+	if token == "" || token[0] != 'U' {
+		return "", false
+	}
+	flag := token[1:]
+	name, _, _ := strings.Cut(flag, ":")
+	if len(name) < 2 {
+		// nothing after the U, a value alone, or one of the table's two
+		// one-letter entries
+		return "", false
+	}
+	name = strings.ToUpper(name)
+	if _, known := p.ModernFlagMap[name]; !known && olderNames[name] == "" {
+		return "", false
+	}
+	return flag, true
 }
 
 // olderNames are the names FTS-5001's first revision told nodelist keepers
@@ -389,13 +442,7 @@ func (p *Parser) parseAdvancedFlags(flagsStr string) ([]string, []string, []stri
 	}
 
 	// Parse comma-separated flags
-	parts := strings.Split(flagsStr, ",")
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-
+	for _, part := range p.flagTokens(flagsStr) {
 		// Categorize flag. The table is spelled in upper case; nodelists,
 		// like the specification itself, also write "V32b" and "V42b".
 		// flags[] keeps the token as the line wrote it. modem_flags is
