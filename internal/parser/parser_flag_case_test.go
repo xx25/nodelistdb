@@ -243,3 +243,40 @@ func TestOlderNamesInAnyForm(t *testing.T) {
 		}
 	}
 }
+
+// A port written into INA belongs to the node's one protocol. A bare IP or
+// INA beside it is a marker and does not make that two.
+func TestABareMarkerDoesNotKeepTheINAPortFromItsProtocol(t *testing.T) {
+	for _, field := range []string{
+		"INA:host.example.org:2323,ITN",
+		"INA:host.example.org:2323,ITN,IP",
+		"INA:host.example.org:2323,ITN,INA",
+		"INA:host.example.org:2323,ITN,ip",
+	} {
+		_, _, config := parseFlagsForTest(t, field)
+		if got := config.Protocols["ITN"]; len(got) != 1 || got[0].Port != 2323 {
+			t.Errorf("%s: ITN %+v, want port 2323", field, got)
+		}
+		if got := config.Defaults["INA"]; !slices.Equal(got, []string{"host.example.org"}) {
+			t.Errorf("%s: INA %v", field, got)
+		}
+	}
+	// With two real protocols and no IBN the port still cannot be given to
+	// either, marker or not.
+	_, _, config := parseFlagsForTest(t, "INA:host.example.org:2323,ITN,IFC,IP")
+	if config.Protocols["ITN"][0].Port != 23 || config.Protocols["IFC"][0].Port != 60179 {
+		t.Errorf("two protocols: %+v", config.Protocols)
+	}
+}
+
+// With nothing to dial but a bare IP, the port written into INA stays
+// with it.
+func TestTheINAPortStaysWithALoneIP(t *testing.T) {
+	_, _, config := parseFlagsForTest(t, "INA:host.example.org:2323,IP")
+	if got := config.Protocols["IP"]; len(got) != 1 || got[0].Port != 2323 {
+		t.Errorf("IP %+v, want port 2323", got)
+	}
+	if got := config.Defaults["INA"]; !slices.Equal(got, []string{"host.example.org"}) {
+		t.Errorf("INA %v", got)
+	}
+}

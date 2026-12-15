@@ -235,11 +235,22 @@ func applyINAPort(defaults database.DefaultAddresses, protocols map[string][]dat
 		return
 	}
 
+	// A bare IP or INA is a marker, not something to dial. Counted among the
+	// protocols, it left a node with one real protocol looking as if it had
+	// two, and the port was then applied to neither.
 	names := make([]string, 0, len(protocols))
 	for name := range protocols {
+		if name == "IP" || name == "INA" {
+			continue
+		}
 		names = append(names, name)
 	}
 	target := database.INAPortProtocol(names)
+	if len(names) == 0 && len(protocols["IP"]) > 0 {
+		// Nothing to dial but the bare IP: the port stays with it, as it
+		// always did, and is not dropped.
+		target = "IP"
+	}
 	if target == "" {
 		return
 	}
