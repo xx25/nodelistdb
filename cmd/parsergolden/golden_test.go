@@ -325,3 +325,33 @@ func TestRunWritesTheManifest(t *testing.T) {
 		}
 	}
 }
+
+// A list marked bad sits beside the good one for the same day. The walk
+// passes it over, as the importer does, and the good one is imported.
+func TestAListMarkedBadIsPassedOver(t *testing.T) {
+	archive(t, map[string]string{
+		"fidonet/2026/nodelist.002.bad": strings.Replace(withPoints, "Test_Zone", "Bad_Zone", 1),
+		"fidonet/2026/nodelist.002":     withPoints,
+	})
+	files, err := walkArchive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]string{}
+	for _, f := range files {
+		kinds[f.Path] = f.Kind
+	}
+	if kinds["fidonet/2026/nodelist.002.bad"] != kindIgnored || kinds["fidonet/2026/nodelist.002"] != kindNodelist {
+		t.Fatalf("kinds %v; want the bad list ignored and the good one a nodelist", kinds)
+	}
+	var rows []row
+	for _, f := range files {
+		if f.Kind == kindNodelist {
+			rows = append(rows, goldenNodelist(f, nil))
+		}
+	}
+	applyDateGates(rows)
+	if len(rows) != 1 || rows[0].Disposition != dispImport {
+		t.Errorf("%+v; want the good list imported", rows)
+	}
+}

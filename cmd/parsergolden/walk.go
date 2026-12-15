@@ -48,6 +48,9 @@ func nodelistPattern(network string) *regexp.Regexp {
 func isNodelistFile(path string, pattern *regexp.Regexp) bool {
 	name := strings.ToLower(filepath.Base(path))
 	name = strings.TrimSuffix(name, ".gz")
+	if strings.HasSuffix(name, ".bad") {
+		return false
+	}
 	return pattern.MatchString(name)
 }
 

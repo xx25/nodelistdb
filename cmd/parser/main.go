@@ -497,6 +497,13 @@ func isNodelistFile(filePath string, pattern *regexp.Regexp) bool {
 	// Remove .gz extension for pattern matching
 	filename = strings.TrimSuffix(filename, ".gz")
 
+	// A list somebody has marked as bad (nodelist.357.bad) is kept in an
+	// archive beside the good one for the same day. It matches "nodelist*",
+	// sorts first, and would take the day's date before the good one is read.
+	if strings.HasSuffix(filename, ".bad") {
+		return false
+	}
+
 	return pattern.MatchString(filename)
 }
 
