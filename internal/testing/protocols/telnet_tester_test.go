@@ -3,27 +3,30 @@ package protocols
 import (
 	"context"
 	"io"
-	"log/slog"
 	"net"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/xx25/fidomail/pkg/xfer"
 	"github.com/xx25/go-emsi"
 )
 
 // fakeEMSIMailer answers on a loopback port the way a mailer does: telnet
 // option negotiation when asked, the FSC-0056 answering side of EMSI, then
-// the negotiated transfer protocol as answerer with nothing to send. It is
-// fidomail's own answerer, so what it reports about the session's end is
-// what a real mailer would log.
+// the negotiated transfer protocol as answerer with nothing to send. The
+// answering side runs on the EMSI and ZMODEM libraries a mailer built on them
+// uses, with its own settings and no tolerance added, so a caller that closes
+// the connection where its reply to the mailer's ZFIN belongs shows up in
+// xferErr. A caller that answers ZFIN and closes at once does not: the
+// library counts that batch as complete.
 type fakeEMSIMailer struct {
 	addr       string
 	overTelnet bool
 	banner     []byte // printed before EMSI begins, as many mailers do
 	done       chan struct{}
-	xferErr    error // how the transfer phase ended for the mailer
+	protocols  []string // transfer protocols the mailer accepts, in its own order
+	selected   string   // the one the handshake settled on
+	xferErr    error    // how the transfer phase ended for the mailer
 	hsErr      error
 	remote     *emsi.EMSIData
 }
@@ -33,12 +36,19 @@ func startFakeEMSIMailer(t *testing.T, overTelnet bool) *fakeEMSIMailer {
 }
 
 func startFakeEMSIMailerWithBanner(t *testing.T, overTelnet bool, banner []byte) *fakeEMSIMailer {
+	return startFakeEMSIMailerOffering(t, overTelnet, banner, []string{"ZAP", "ZMO"})
+}
+
+// startFakeEMSIMailerOffering is a mailer that accepts only the given
+// transfer protocols. The handshake settles on the first one in the CALLER's
+// list that the mailer accepts, so a mailer that accepts both ends up on ZMO.
+func startFakeEMSIMailerOffering(t *testing.T, overTelnet bool, banner []byte, protocols []string) *fakeEMSIMailer {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &fakeEMSIMailer{addr: ln.Addr().String(), overTelnet: overTelnet, banner: banner, done: make(chan struct{})}
+	m := &fakeEMSIMailer{addr: ln.Addr().String(), overTelnet: overTelnet, banner: banner, protocols: protocols, done: make(chan struct{})}
 	go func() {
 		defer close(m.done)
 		defer ln.Close()
@@ -59,7 +69,7 @@ func startFakeEMSIMailerWithBanner(t *testing.T, overTelnet bool, banner []byte)
 		}
 		cfg := emsi.DefaultConfig()
 		cfg.InitialStrategy = "wait"
-		cfg.Protocols = []string{"ZAP", "ZMO"}
+		cfg.Protocols = m.protocols
 		cfg.MailerName = "FakeMailer"
 		cfg.MailerVersion = "1.0"
 		sess := emsi.NewSessionWithInfoAndConfig(conn, "1:320/219", "Phoenix", "A Sysop", "Somewhere", cfg)
@@ -67,13 +77,8 @@ func startFakeEMSIMailerWithBanner(t *testing.T, overTelnet bool, banner []byte)
 			return
 		}
 		m.remote = sess.GetRemoteInfo()
-		drv, ok := xfer.ByName(sess.GetSelectedProtocol())
-		if !ok {
-			m.xferErr = io.ErrUnexpectedEOF
-			return
-		}
-		log := slog.New(slog.NewTextHandler(io.Discard, nil))
-		_, m.xferErr = drv.Exchange(context.Background(), sess.HandoffConn(), xfer.RoleAnswerer, nothingToSend{}, declineEverything{}, log)
+		m.selected = sess.GetSelectedProtocol()
+		m.xferErr = answerBatch(context.Background(), sess.HandoffConn(), m.selected, nothingToOffer{})
 	}()
 	return m
 }
@@ -139,6 +144,33 @@ func TestIfcicoTesterLeavesMailerWithCompletedSession(t *testing.T) {
 
 	if !res.Success {
 		t.Fatalf("test failed: %s", res.Error)
+	}
+	if m.xferErr != nil {
+		t.Errorf("mailer saw the session end badly: %v", m.xferErr)
+	}
+	if m.selected != "ZMO" {
+		t.Errorf("the session ran %q; a mailer that accepts both takes our first offer, ZMO", m.selected)
+	}
+}
+
+// A mailer that accepts only ZedZap puts the session on ZAP, which is the
+// other half of what we offer and would otherwise never run end to end.
+func TestIfcicoTesterCompletesAZedZapSession(t *testing.T) {
+	m := startFakeEMSIMailerOffering(t, false, nil, []string{"ZAP"})
+	host, port := splitHostPort(t, m.addr)
+
+	tester := NewIfcicoTesterWithInfo(10*time.Second, "2:5001/5001", "NodelistDB", "Tester", "London")
+	res, ok := tester.Test(context.Background(), host, port, "1:320/219").(*IfcicoTestResult)
+	if !ok {
+		t.Fatal("not an IfcicoTestResult")
+	}
+	<-m.done
+
+	if !res.Success {
+		t.Fatalf("test failed: %s", res.Error)
+	}
+	if m.selected != "ZAP" {
+		t.Fatalf("the session ran %q, want ZAP", m.selected)
 	}
 	if m.xferErr != nil {
 		t.Errorf("mailer saw the session end badly: %v", m.xferErr)

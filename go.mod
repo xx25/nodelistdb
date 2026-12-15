@@ -19,6 +19,7 @@ require (
 	github.com/xx25/fidomail v0.1.6-0.20261214221830-22977cbf6bb7
 	github.com/xx25/go-emsi v0.1.0
 	github.com/xx25/go-vmp v0.1.0
+	github.com/xx25/go-zmodem v0.0.0-20261127134736-fa5e3f74f530
 	golang.org/x/net v0.48.0
 	golang.org/x/sync v0.19.0
 	golang.org/x/text v0.32.0
@@ -49,7 +50,6 @@ require (
 	github.com/pierrec/lz4/v4 v4.1.22 // indirect
 	github.com/segmentio/asm v1.2.0 // indirect
 	github.com/shopspring/decimal v1.4.0 // indirect
-	github.com/xx25/go-zmodem v0.0.0-20261127134736-fa5e3f74f530 // indirect
 	go.opentelemetry.io/auto/sdk v1.1.0 // indirect
 	go.opentelemetry.io/otel v1.37.0 // indirect
 	go.opentelemetry.io/otel/metric v1.37.0 // indirect
