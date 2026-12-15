@@ -53,6 +53,13 @@ func (p *Parser) parseFlagsWithConfig(flagsStr string) ([]string, []byte) {
 	return flags, internetConfig
 }
 
+// olderNames are the names FTS-5001's first revision told nodelist keepers
+// to replace, and what each became. Nodelists went on writing them.
+var olderNames = map[string]string{
+	"BND": "IBN",
+	"TEL": "ITN",
+}
+
 // parseFlagWithValue handles flags that have a value after a colon (e.g., INA:hostname).
 func (p *Parser) parseFlagWithValue(
 	part string,
@@ -103,6 +110,12 @@ func (p *Parser) parseFlagWithValue(
 	// General IP flag
 	case "IP":
 		p.addProtocolDetail(flagName, flagValue, protocols)
+
+	// The names IBN and ITN replaced (FTS-5001.001: "BND -> IBN", "TEL ->
+	// ITN"), with an address or a port. The bare forms are read the same way
+	// in parseFlagWithoutValue.
+	case "BND", "TEL":
+		p.addProtocolDetail(olderNames[flagName], flagValue, protocols)
 
 	// User flags with values (U:time, T:zone)
 	case "U", "T", "Tyz":

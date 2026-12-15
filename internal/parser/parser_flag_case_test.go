@@ -197,3 +197,49 @@ func TestPointFlagsAreReadAsNodeFlagsAre(t *testing.T) {
 		t.Errorf("third point: has_inet %v, flags %v; want an Internet point with XA left in the flags", third.HasInet, third.Flags)
 	}
 }
+
+// BND and TEL are the names IBN and ITN replaced. With an address or a port
+// they are those protocols, as the bare forms already were.
+func TestTheOlderNamesOfIBNAndITNWithAValue(t *testing.T) {
+	flags, _, config := parseFlagsForTest(t, "CM,BND:host.example.org,TEL:other.example.org:2323,XA")
+	if want := []string{"CM", "XA"}; !slices.Equal(flags, want) {
+		t.Errorf("plain flags %v, want %v", flags, want)
+	}
+	if got := config.Protocols["IBN"]; len(got) != 1 || got[0].Address != "host.example.org" || got[0].Port != 24554 {
+		t.Errorf("BND with a host: IBN %+v", got)
+	}
+	if got := config.Protocols["ITN"]; len(got) != 1 || got[0].Address != "other.example.org" || got[0].Port != 2323 {
+		t.Errorf("TEL with a host and a port: ITN %+v", got)
+	}
+	if len(config.Protocols) != 2 {
+		t.Errorf("protocols %+v", config.Protocols)
+	}
+	// A port alone, and the bare forms.
+	_, _, config = parseFlagsForTest(t, "BND:24555,TEL")
+	if got := config.Protocols["IBN"]; len(got) != 1 || got[0].Port != 24555 || got[0].Address != "" {
+		t.Errorf("BND with a port: IBN %+v", got)
+	}
+	if got := config.Protocols["ITN"]; len(got) != 1 || got[0].Port != 23 {
+		t.Errorf("bare TEL: ITN %+v", got)
+	}
+}
+
+func TestOlderNamesInAnyForm(t *testing.T) {
+	for field, want := range map[string]map[string]int{
+		"bnd:host.example.org": {"IBN": 24554},
+		"BND:":                 {"IBN": 24554},
+		"TEL:":                 {"ITN": 23},
+		"tel":                  {"ITN": 23},
+		"BND":                  {"IBN": 24554},
+	} {
+		flags, _, config := parseFlagsForTest(t, field)
+		if len(flags) != 0 {
+			t.Errorf("%s: plain flags %v, want none", field, flags)
+		}
+		for name, port := range want {
+			if got := config.Protocols[name]; len(got) != 1 || got[0].Port != port {
+				t.Errorf("%s: %s %+v, want one entry on port %d", field, name, got, port)
+			}
+		}
+	}
+}
