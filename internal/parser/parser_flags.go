@@ -99,6 +99,14 @@ func (p *Parser) joinedUserFlag(token string) (string, bool) {
 		// one-letter entries
 		return "", false
 	}
+	if name == flag && name != strings.ToUpper(name) {
+		// "UTel" and "UTCp": with a small letter and no value, what follows
+		// the U is hours of the day and not TEL or TCP, and a marker joined
+		// to an online-time flag is left alone.
+		if _, online := flagtable.GetTFlagInfo(name); online {
+			return "", false
+		}
+	}
 	name = strings.ToUpper(name)
 	if _, known := p.ModernFlagMap[name]; !known && olderNames[name] == "" {
 		return "", false
@@ -111,6 +119,7 @@ func (p *Parser) joinedUserFlag(token string) (string, bool) {
 var olderNames = map[string]string{
 	"BND": "IBN",
 	"TEL": "ITN",
+	"TCP": "IP",
 }
 
 // parseFlagWithValue handles flags that have a value after a colon (e.g., INA:hostname).
@@ -164,10 +173,10 @@ func (p *Parser) parseFlagWithValue(
 	case "IP":
 		p.addProtocolDetail(flagName, flagValue, protocols)
 
-	// The names IBN and ITN replaced (FTS-5001.001: "BND -> IBN", "TEL ->
-	// ITN"), with an address or a port. The bare forms are read the same way
-	// in parseFlagWithoutValue.
-	case "BND", "TEL":
+	// The names IBN, ITN and IP replaced (FTS-5001.001: "BND -> IBN", "TEL ->
+	// ITN", "TCP -> IP"), with an address or a port. The bare forms are read
+	// the same way in parseFlagWithoutValue.
+	case "BND", "TEL", "TCP":
 		p.addProtocolDetail(olderNames[flagName], flagValue, protocols)
 
 	// User flags with values (U:time, T:zone)
@@ -227,18 +236,13 @@ func (p *Parser) parseFlagWithoutValue(
 	case "INO4", "ICM":
 		*infoFlags = append(*infoFlags, name)
 
-	// Alternative protocol names
-	case "BND": // Alternative name for IBN
-		if protocols["IBN"] == nil {
-			protocols["IBN"] = []database.InternetProtocolDetail{}
-		}
-		protocols["IBN"] = append(protocols["IBN"], database.InternetProtocolDetail{Port: 24554})
-
-	case "TEL": // Alternative name for ITN
-		if protocols["ITN"] == nil {
-			protocols["ITN"] = []database.InternetProtocolDetail{}
-		}
-		protocols["ITN"] = append(protocols["ITN"], database.InternetProtocolDetail{Port: 23})
+	// The names FTS-5001's first revision replaced, read as what they
+	// became: BND is IBN, TEL is ITN, TCP is IP. TCP has the form of an
+	// online-time flag too (02:00 to 15:00); every list that writes it means
+	// the Internet, most of them beside IBN or on a node that is CM.
+	case "BND", "TEL", "TCP":
+		target := olderNames[name]
+		protocols[target] = append(protocols[target], database.InternetProtocolDetail{Port: defaultPorts[target]})
 
 	default:
 		// Regular flag

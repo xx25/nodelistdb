@@ -248,6 +248,77 @@ func TestOlderNamesInAnyForm(t *testing.T) {
 	}
 }
 
+// TCP is the name IP replaced (FTS-5001.001: "TCP -> IP"). It has the form of
+// an online-time flag as well, 02:00 to 15:00; the lists that write it mean
+// the Internet. Written with a small letter in the second or third place it
+// is left as the online-time flag it then looks like.
+func TestTCPIsTheOlderNameOfIP(t *testing.T) {
+	for _, field := range []string{"CM,XA,TCP", "CM,XA,U,TCP", "CM,XA,UTCP", "CM,XA,tcp", "CM,XA,TCP:"} {
+		flags, _, config := parseFlagsForTest(t, field)
+		if got := config.Protocols["IP"]; len(got) != 1 || got[0].Port != 0 || got[0].Address != "" {
+			t.Errorf("%s: IP %+v, want one bare entry", field, got)
+		}
+		if len(config.Protocols) != 1 {
+			t.Errorf("%s: protocols %+v, want IP alone", field, config.Protocols)
+		}
+		for _, flag := range flags {
+			if flag != "CM" && flag != "XA" && flag != "U" {
+				t.Errorf("%s: %s left in the plain flags %v", field, flag, flags)
+			}
+		}
+	}
+	// A point that has TCP and nothing else of the Internet is an Internet
+	// point, and its flags no longer show TCP as hours of the day.
+	const list = ";A Test pointlist for Friday 02-Jan-2026 -- Day number 002\r\n" +
+		"Boss,999:10/7\r\n" +
+		",1,First_Point,Nowhere,Sysop_One,-Unpublished-,2400,MO,U,TCP\r\n"
+	path := filepath.Join(t.TempDir(), "TESTPNT.002")
+	if err := os.WriteFile(path, []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pp := NewPointlistParser(false)
+	pp.ListSource = "test"
+	pp.Year = 2026
+	result, err := pp.ParseFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Points) != 1 || !result.Points[0].HasInet || !slices.Equal(result.Points[0].Flags, []string{"MO", "U"}) {
+		t.Errorf("points %+v; want one Internet point with MO and U left in its flags", result.Points)
+	}
+	// With a value it is IP with that value.
+	_, _, config := parseFlagsForTest(t, "TCP:host.example.org")
+	if got := config.Protocols["IP"]; len(got) != 1 || got[0].Address != "host.example.org" {
+		t.Errorf("TCP with a host: IP %+v", got)
+	}
+	// Beside a real protocol it is a marker like IP: a port written into INA
+	// goes to the protocol.
+	_, _, config = parseFlagsForTest(t, "TCP,IBN,INA:host.example.org:24555")
+	if got := config.Protocols["IBN"]; len(got) != 1 || got[0].Port != 24555 {
+		t.Errorf("TCP beside IBN: IBN %+v, want the port from INA", got)
+	}
+	// A port alone, as TEL has it.
+	_, _, config = parseFlagsForTest(t, "TCP:2323")
+	if got := config.Protocols["IP"]; len(got) != 1 || got[0].Port != 2323 || got[0].Address != "" {
+		t.Errorf("TCP with a port: IP %+v", got)
+	}
+	// Beside a protocol with its own host it changes nothing about that one.
+	_, _, config = parseFlagsForTest(t, "TCP,IBN:host.example.org")
+	if got := config.Protocols["IBN"]; len(got) != 1 || got[0].Address != "host.example.org" || got[0].Port != 24554 || len(config.Protocols["IP"]) != 1 {
+		t.Errorf("TCP beside IBN with a host: %+v", config.Protocols)
+	}
+	// Beside IP itself it is a second bare entry, as BND beside IBN is.
+	_, _, config = parseFlagsForTest(t, "TCP,IP")
+	if got := config.Protocols["IP"]; len(got) != 2 || len(config.Protocols) != 1 {
+		t.Errorf("TCP beside IP: %+v", config.Protocols)
+	}
+	// TCp is an online-time flag by its letters and stays one.
+	flags, _, config := parseFlagsForTest(t, "MO,TCp")
+	if !slices.Equal(flags, []string{"MO", "TCp"}) || len(config.Protocols) != 0 {
+		t.Errorf("TCp: flags %v, protocols %+v; want it kept as written", flags, config.Protocols)
+	}
+}
+
 // A port written into INA belongs to the node's one protocol. A bare IP or
 // INA beside it is a marker and does not make that two.
 func TestABareMarkerDoesNotKeepTheINAPortFromItsProtocol(t *testing.T) {
@@ -360,7 +431,7 @@ func TestTheUserFlagMarkerJoinedToAFlag(t *testing.T) {
 		t.Errorf("flags %v, want %v", flags, want)
 	}
 	// What is left must be a flag: these stay as they are.
-	for _, token := range []string{"U", "UU", "UT", "UX", "UUCP", "UTCP", "UK12", "UV34+", "UHUB", "uNEC", "UNECX", "U:NEC"} {
+	for _, token := range []string{"U", "UU", "UT", "UX", "UUCP", "UTUG", "UK12", "UV34+", "UHUB", "uNEC", "UNECX", "U:NEC"} {
 		flags, modem, config = parseFlagsForTest(t, token)
 		if !slices.Equal(flags, []string{token}) || len(modem) != 0 || len(config.Protocols) != 0 {
 			t.Errorf("%s: flags %v, modem flags %v, protocols %v; want it kept whole", token, flags, modem, config.Protocols)
@@ -384,7 +455,8 @@ func TestWhichJoinedMarkersAreSplit(t *testing.T) {
 		// Internet flags, with and without a value, and the older names
 		"UIBN": "IBN", "UIBN:host.example.org": "IBN:host.example.org", "UITN": "ITN", "UIP": "IP",
 		"UIMI": "IMI", "UITX": "ITX", "UIEM:sysop@example.org": "IEM:sysop@example.org",
-		"UTEL:2323": "TEL:2323", "UBND:host.example.org": "BND:host.example.org",
+		"UTEL:2323": "TEL:2323", "UBND:host.example.org": "BND:host.example.org", "UTCP": "TCP",
+		"UTel:2323": "Tel:2323", "Utcp": "tcp",
 		// the rest of the table
 		"UCM": "CM", "UMO": "MO", "UXA": "XA", "UCM:": "CM:",
 	} {
@@ -397,8 +469,10 @@ func TestWhichJoinedMarkersAreSplit(t *testing.T) {
 		"UUCP", "UFAX", "UK12", "UHUB", "UWIN", "UGSDS", "UNSMH", "UISDNB", "UISDNC", "UV34+", "UPN30928",
 		// what is left is too short to be a flag, a value alone, or one letter of the table
 		"U", "UU", "UT", "UX", "UT:5", "UU:x", "U:NEC",
-		// an online-time flag behind the marker is left alone: UTCP and UTUG have that form too
-		"UTis", "UTCP", "UTUG", "UTDN",
+		// an online-time flag behind the marker is left alone: UTUG and UTDN have that form too
+		"UTis", "UTUG", "UTDN",
+		// and so are TEL and TCP written as hours of the day
+		"UTCp", "UTel",
 		// only the capital U is the marker
 		"uNEC", "NEC", "XUNEC",
 	} {
