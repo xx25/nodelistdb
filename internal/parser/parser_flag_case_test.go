@@ -100,7 +100,7 @@ func TestAProtocolFlagWithAnEmptyValueIsTheBareFlag(t *testing.T) {
 		if want := []string{"CM"}; !slices.Equal(flags, want) {
 			t.Errorf("%s: plain flags %v, want %v", field, flags, want)
 		}
-		for name, port := range map[string]int{"IBN": 24554, "ITN": 23, "IVM": 0, "IP": 0} {
+		for name, port := range map[string]int{"IBN": 24554, "ITN": 23, "IVM": 3141, "IP": 0} {
 			if got := config.Protocols[name]; len(got) != 1 || got[0].Port != port || got[0].Address != "" {
 				t.Errorf("%s: %s %+v, want one entry, no address, port %d", field, name, got, port)
 			}
@@ -316,6 +316,45 @@ func TestTCPIsTheOlderNameOfIP(t *testing.T) {
 	flags, _, config := parseFlagsForTest(t, "MO,TCp")
 	if !slices.Equal(flags, []string{"MO", "TCp"}) || len(config.Protocols) != 0 {
 		t.Errorf("TCp: flags %v, protocols %+v; want it kept as written", flags, config.Protocols)
+	}
+}
+
+// IVM has a default port, 3141 (FTS-5001 section 5.9), as the other protocols
+// have theirs. A port of its own replaces it.
+func TestIVMHasADefaultPort(t *testing.T) {
+	for field, want := range map[string]database.InternetProtocolDetail{
+		"IVM":                       {Port: 3141},
+		"IVM:":                      {Port: 3141},
+		"IVM:host.example.org":      {Address: "host.example.org", Port: 3141},
+		"IVM:2030":                  {Port: 2030},
+		"IVM:host.example.org:2030": {Address: "host.example.org", Port: 2030},
+		"UIVM":                      {Port: 3141},
+	} {
+		_, _, config := parseFlagsForTest(t, field)
+		if got := config.Protocols["IVM"]; len(got) != 1 || got[0] != want {
+			t.Errorf("%s: IVM %+v, want %+v", field, got, want)
+		}
+	}
+	// A port written into INA still goes to an IVM that has none of its own.
+	_, _, config := parseFlagsForTest(t, "IVM,INA:host.example.org:2030")
+	if got := config.Protocols["IVM"]; len(got) != 1 || got[0].Port != 2030 {
+		t.Errorf("IVM with a port in INA: %+v, want port 2030", got)
+	}
+	_, _, config = parseFlagsForTest(t, "IVM:2031,INA:host.example.org:2030")
+	if got := config.Protocols["IVM"]; len(got) != 1 || got[0].Port != 2031 {
+		t.Errorf("IVM with its own port and another in INA: %+v, want port 2031", got)
+	}
+	// As with IBN:24554, a default port written out cannot be told from none
+	// written, and gives way to the one in INA.
+	_, _, config = parseFlagsForTest(t, "IVM:3141,INA:host.example.org:2030")
+	if got := config.Protocols["IVM"]; len(got) != 1 || got[0].Port != 2030 {
+		t.Errorf("IVM:3141 with a port in INA: %+v, want port 2030", got)
+	}
+	// Two entries stay two, the bare one on the default port.
+	_, _, config = parseFlagsForTest(t, "IVM,IVM:other.example.org:2030")
+	want := []database.InternetProtocolDetail{{Port: 3141}, {Address: "other.example.org", Port: 2030}}
+	if got := config.Protocols["IVM"]; !slices.Equal(got, want) {
+		t.Errorf("a bare IVM and one with a host and a port: %+v, want %+v", got, want)
 	}
 }
 

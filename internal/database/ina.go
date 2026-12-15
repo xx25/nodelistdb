@@ -13,6 +13,7 @@ var DefaultProtocolPorts = map[string]int{
 	"ITN": 23,    // Telnet
 	"IFC": 60179, // EMSI over TCP
 	"IFT": 21,    // FTP
+	"IVM": 3141,  // Vmodem
 }
 
 // SplitINA splits an INA value into its host and port.

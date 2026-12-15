@@ -81,7 +81,7 @@ func GetFlagDescriptions() map[string]FlagInfo {
 		"IBN": {Category: "internet", HasValue: true, Description: "BinkP protocol (default port 24554)"},
 		"IFC": {Category: "internet", HasValue: true, Description: "Raw/IFCICO over TCP (default port 60179)"},
 		"ITN": {Category: "internet", HasValue: true, Description: "Telnet protocol (default port 23)"},
-		"IVM": {Category: "internet", HasValue: true, Description: "VModem"},
+		"IVM": {Category: "internet", HasValue: true, Description: "VModem (default port 3141)"},
 		"IFT": {Category: "internet", HasValue: true, Description: "FTP protocol (default port 21)"},
 		"INA": {Category: "internet", HasValue: true, Description: "Default Internet address for non-email flags (FTS-5001)"},
 		"IP":  {Category: "internet", HasValue: true, Description: "TCP/IP capable (for protocols not covered by other flags)"},
