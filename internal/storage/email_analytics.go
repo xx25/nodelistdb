@@ -284,10 +284,11 @@ func (ao *AnalyticsOperations) GetEmailFlagTrend(ctx context.Context, domain str
 	}
 
 	// The trend is computed straight from nodes rather than from
-	// flag_statistics on purpose. That table harvests flag names with a
-	// three-uppercase-letter regex over the JSON text, so it counts pre-fix
-	// rows as distinct per-address pseudo-flags ("IUC:user@host") and would
-	// show a false step change on the day the parser fix shipped.
+	// flag_statistics on purpose. That table counts the names in flags too,
+	// where rows stored before the parser filed these flags in the Internet
+	// configuration have them with their address ("IUC:user@host"), so it
+	// counts those as flags of their own and would show a false step change
+	// on the day the parser fix shipped.
 	query := fmt.Sprintf(`
 		SELECT
 			toYear(nodelist_date) AS year,

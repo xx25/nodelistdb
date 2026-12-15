@@ -12,7 +12,7 @@ func (qb *QueryBuilder) FlagFirstAppearanceSQL() string {
 			first_system_name as system_name,
 			first_location as location,
 			first_sysop_name as sysop_name
-		FROM flag_statistics
+		FROM flag_statistics FINAL
 		WHERE flag = ? AND (? = '' OR domain = ?)
 		ORDER BY first_nodelist_date ASC
 		LIMIT 1
@@ -28,17 +28,19 @@ func (qb *QueryBuilder) FlagUsageByYearSQL() string {
 		total_nodes_per_year AS (
 			SELECT
 				year,
-				any(total_nodes_in_year) as total_nodes
-			FROM flag_statistics
+				max(total_nodes_in_year) as total_nodes
+			FROM flag_statistics FINAL
 			WHERE (? = '' OR domain = ?)
 			GROUP BY year
 		),
-		-- Get nodes with specific flag per year
+		-- Get nodes with specific flag per year. FINAL: a year's rows are
+		-- written again after every import, and until the table merges the
+		-- older ones are still there.
 		flagged_nodes_per_year AS (
 			SELECT
 				year,
 				unique_nodes as node_count
-			FROM flag_statistics
+			FROM flag_statistics FINAL
 			WHERE flag = ? AND (? = '' OR domain = ?)
 		)
 		SELECT

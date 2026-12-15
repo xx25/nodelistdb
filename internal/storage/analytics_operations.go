@@ -225,24 +225,43 @@ func (ao *AnalyticsOperations) GetNetworkHistory(ctx context.Context, zone, net 
 	}, nil
 }
 
-// UpdateFlagStatistics updates flag_statistics table for a specific nodelist
-// date within one network. All aggregates (first appearance, totals per year)
-// are computed per domain so networks never mix.
-func (ao *AnalyticsOperations) UpdateFlagStatistics(nodelistDate time.Time, domain string) error {
-	ao.mu.Lock()
-	defer ao.mu.Unlock()
+// nodeFlagNamesSQL is every flag a stored node carries, as an array: the
+// plain flags, the modem flags, and the names filed in the Internet
+// configuration. Those are the keys of its three maps and the values of its
+// information flags. They used to be picked out of its text as any three
+// capitals between quotes, which missed IP and INO4. The keys are read from
+// the column's own paths: writing it out as text, for every row ever stored,
+// was nearly all of the time the statement took.
+const nodeFlagNamesSQL = "arrayConcat(" +
+	"flags, modem_flags, " +
+	"arrayMap(p -> splitByChar('.', p)[2], arrayFilter(" +
+	"p -> startsWith(p, 'protocols.') OR startsWith(p, 'defaults.') OR startsWith(p, 'email_protocols.'), " +
+	"JSONAllPaths(internet_config))), " +
+	"arrayMap(x -> assumeNotNull(x), internet_config.info_flags.:`Array(Nullable(String))`))"
 
-	if nodelistDate.IsZero() {
-		return fmt.Errorf("nodelist date cannot be zero")
-	}
-	if domain == "" {
-		domain = database.DefaultDomain
-	}
-
-	conn := ao.db.Conn()
-
-	// Incremental update SQL - processes only nodes from the specific nodelist_date
-	updateSQL := `
+// flagStatisticsYearSQL recomputes the flag statistics of one year of one
+// network from the nodes stored for it, and inserts them: one row per flag,
+// dated the last day of that year.
+//
+// A row says how many different nodes carried the flag in any nodelist of
+// the year, how many nodes the year had, and which node carried the flag
+// first, in any year. The date is the row's place in the table's key and its
+// version, so the rows of a year replace the ones written for it before.
+// They used to be dated by the nodelist that was imported and counted that
+// one list, which left a row per flag for every list of the year, each with
+// another number, and the flag page listed the year once for each.
+//
+// What it cannot do is take a row back: a flag that is gone from every
+// nodelist of the year, after nodes were deleted and imported again, keeps
+// the row it had. After such a repair, rebuild the table as migration 022
+// does.
+//
+// Placeholders, in the order flagStatisticsYearArgs gives them: the first and the last day of the year and the
+// network (the year's flags), the network twice (where each flag first
+// appears, and that node's row), the first and the last day and the network
+// (the year's nodes), then the year, its last day and the network (the
+// columns written).
+const flagStatisticsYearSQL = `
 	INSERT INTO flag_statistics (
 		flag,
 		year,
@@ -268,126 +287,137 @@ func (ao *AnalyticsOperations) UpdateFlagStatistics(nodelistDate time.Time, doma
 		first_raw_line
 	)
 	WITH
-	-- Explode all flags from the new nodelist only
-	new_node_flags AS (
+	-- Every flag of every node in the nodelists of the year
+	year_node_flags AS (
 		SELECT
 			zone,
 			net,
 			node,
-			nodelist_date,
-			day_number,
-			toYear(nodelist_date) AS year,
-			system_name,
-			location,
-			sysop_name,
-			phone,
-			node_type,
-			region,
-			max_speed,
-			is_cm,
-			is_mo,
-			has_inet,
-			raw_line,
-			arrayJoin(arrayConcat(
-				flags,
-				modem_flags,
-				extractAll(toString(internet_config), '"([A-Z]{3})"')
-			)) AS flag
+			arrayJoin(` + nodeFlagNamesSQL + `) AS flag
 		FROM nodes
-		WHERE nodelist_date = ? AND domain = ?
-		  AND (length(flags) > 0 OR length(modem_flags) > 0 OR length(extractAll(toString(internet_config), '"([A-Z]{3})"')) > 0)
+		WHERE nodelist_date >= toDate(?) AND nodelist_date <= toDate(?) AND domain = ?
 	),
-	-- Get unique flags from new nodelist
-	new_flags AS (
-		SELECT DISTINCT flag
-		FROM new_node_flags
-	),
-	-- Get the global first appearance of each flag (may be earlier than this nodelist)
-	flag_first_appearance AS (
-		SELECT
-			n.flag,
-			argMin((n.zone, n.net, n.node, n.nodelist_date, n.day_number, n.system_name, n.location, n.sysop_name, n.phone, n.node_type, n.region, n.max_speed, n.is_cm, n.is_mo, n.has_inet, n.raw_line), n.nodelist_date) AS first_node
-		FROM (
-			SELECT
-				zone,
-				net,
-				node,
-				nodelist_date,
-				day_number,
-				system_name,
-				location,
-				sysop_name,
-				phone,
-				node_type,
-				region,
-				max_speed,
-				is_cm,
-				is_mo,
-				has_inet,
-				raw_line,
-				arrayJoin(arrayConcat(
-					flags,
-					modem_flags,
-					extractAll(toString(internet_config), '"([A-Z]{3})"')
-				)) AS flag
-			FROM nodes
-			WHERE domain = ?
-		) AS n
-		INNER JOIN new_flags nf ON n.flag = nf.flag
-		GROUP BY n.flag
-	),
-	-- Aggregate unique nodes per flag and year from the new nodelist
+	-- How many different nodes carried each flag in the year
 	flag_year_stats AS (
 		SELECT
 			flag,
-			year,
-			max(nodelist_date) AS nodelist_date,
 			uniqExact((zone, net, node)) AS unique_nodes
-		FROM new_node_flags
-		GROUP BY flag, year
+		FROM year_node_flags
+		GROUP BY flag
 	),
-	-- Calculate total unique nodes per year (across ALL nodes in that year, not just the new nodelist)
-	total_nodes_per_year AS (
+	-- Where each of those flags first appears, in any year: the earliest
+	-- nodelist, and in it the lowest address, so that the same nodes give
+	-- the same answer every time
+	first_keys AS (
+		SELECT flag, min((nodelist_date, zone, net, node, conflict_sequence)) AS k
+		FROM (
+			SELECT
+				nodelist_date,
+				zone,
+				net,
+				node,
+				conflict_sequence,
+				arrayJoin(` + nodeFlagNamesSQL + `) AS flag
+			FROM nodes
+			WHERE domain = ?
+		)
+		WHERE flag IN (SELECT flag FROM flag_year_stats)
+		GROUP BY flag
+	),
+	-- That node's row
+	first_rows AS (
 		SELECT
-			toYear(nodelist_date) AS year,
-			uniqExact((zone, net, node)) AS total_nodes
+			fk.flag AS flag,
+			n.zone AS zone,
+			n.net AS net,
+			n.node AS node,
+			n.nodelist_date AS nodelist_date,
+			n.day_number AS day_number,
+			n.system_name AS system_name,
+			n.location AS location,
+			n.sysop_name AS sysop_name,
+			n.phone AS phone,
+			toString(n.node_type) AS node_type,
+			n.region AS region,
+			n.max_speed AS max_speed,
+			n.is_cm AS is_cm,
+			n.is_mo AS is_mo,
+			n.has_inet AS has_inet,
+			n.raw_line AS raw_line
+		FROM nodes AS n
+		INNER JOIN first_keys AS fk
+			ON n.nodelist_date = tupleElement(fk.k, 1)
+			AND n.zone = tupleElement(fk.k, 2)
+			AND n.net = tupleElement(fk.k, 3)
+			AND n.node = tupleElement(fk.k, 4)
+			AND n.conflict_sequence = tupleElement(fk.k, 5)
+		WHERE n.domain = ?
+		  AND n.nodelist_date IN (SELECT tupleElement(k, 1) FROM first_keys)
+		LIMIT 1 BY fk.flag
+	),
+	-- How many different nodes the year had
+	year_nodes AS (
+		SELECT uniqExact((zone, net, node)) AS total_nodes
 		FROM nodes
-		WHERE toYear(nodelist_date) IN (SELECT DISTINCT year FROM flag_year_stats)
-		  AND domain = ?
-		GROUP BY year
+		WHERE nodelist_date >= toDate(?) AND nodelist_date <= toDate(?) AND domain = ?
 	)
 	SELECT
 		s.flag,
-		s.year,
-		s.nodelist_date,
+		toUInt16(?) AS year,
+		toDate(?) AS nodelist_date,
 		? AS domain,
 		s.unique_nodes,
-		t.total_nodes AS total_nodes_in_year,
-		tupleElement(f.first_node, 1) AS first_zone,
-		tupleElement(f.first_node, 2) AS first_net,
-		tupleElement(f.first_node, 3) AS first_node,
-		tupleElement(f.first_node, 4) AS first_nodelist_date,
-		tupleElement(f.first_node, 5) AS first_day_number,
-		tupleElement(f.first_node, 6) AS first_system_name,
-		tupleElement(f.first_node, 7) AS first_location,
-		tupleElement(f.first_node, 8) AS first_sysop_name,
-		tupleElement(f.first_node, 9) AS first_phone,
-		tupleElement(f.first_node, 10) AS first_node_type,
-		tupleElement(f.first_node, 11) AS first_region,
-		tupleElement(f.first_node, 12) AS first_max_speed,
-		tupleElement(f.first_node, 13) AS first_is_cm,
-		tupleElement(f.first_node, 14) AS first_is_mo,
-		tupleElement(f.first_node, 15) AS first_has_inet,
-		tupleElement(f.first_node, 16) AS first_raw_line
-	FROM flag_year_stats s
-	LEFT JOIN flag_first_appearance f ON s.flag = f.flag
-	LEFT JOIN total_nodes_per_year t ON s.year = t.year
-	`
+		(SELECT total_nodes FROM year_nodes) AS total_nodes_in_year,
+		f.zone,
+		f.net,
+		f.node,
+		f.nodelist_date,
+		f.day_number,
+		f.system_name,
+		f.location,
+		f.sysop_name,
+		f.phone,
+		f.node_type,
+		f.region,
+		f.max_speed,
+		f.is_cm,
+		f.is_mo,
+		f.has_inet,
+		f.raw_line
+	FROM flag_year_stats AS s
+	INNER JOIN first_rows AS f ON s.flag = f.flag
+`
 
-	// Placeholder order follows the SQL text: new_node_flags (date, domain),
-	// flag_first_appearance (domain), total_nodes_per_year (domain),
-	// final select (domain literal column)
-	_, err := conn.Exec(updateSQL, nodelistDate, domain, domain, domain, domain)
+// flagStatisticsYearArgs are the statement's arguments for one year of one
+// network. The days are text, which the statement's toDate reads.
+func flagStatisticsYearArgs(year int, domain string) []any {
+	first, last := fmt.Sprintf("%04d-01-01", year), fmt.Sprintf("%04d-12-31", year)
+	return []any{
+		first, last, domain, // the year's flags
+		domain, domain, // first appearances, and their rows
+		first, last, domain, // the year's nodes
+		year, last, domain, // the columns written
+	}
+}
+
+// UpdateFlagStatistics brings flag_statistics up to date after a nodelist of
+// the given date was imported into one network: the statistics of that
+// nodelist's year are computed again from all its nodelists. Networks never
+// mix.
+func (ao *AnalyticsOperations) UpdateFlagStatistics(nodelistDate time.Time, domain string) error {
+	ao.mu.Lock()
+	defer ao.mu.Unlock()
+
+	if nodelistDate.IsZero() {
+		return fmt.Errorf("nodelist date cannot be zero")
+	}
+	if domain == "" {
+		domain = database.DefaultDomain
+	}
+
+	conn := ao.db.Conn()
+
+	_, err := conn.Exec(flagStatisticsYearSQL, flagStatisticsYearArgs(nodelistDate.Year(), domain)...)
 	if err != nil {
 		return fmt.Errorf("failed to update flag_statistics for date %s: %w", nodelistDate.Format("2006-01-02"), err)
 	}
