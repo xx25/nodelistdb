@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/nodelistdb/internal/database"
+	flagtable "github.com/nodelistdb/internal/flags"
 )
 
 // defaultPorts contains the standard port numbers for FidoNet internet protocols
@@ -61,7 +62,9 @@ func (p *Parser) parseFlagWithValue(
 	defaults database.DefaultAddresses,
 	emailProtocols map[string][]database.EmailProtocolDetail,
 ) {
-	flagName := strings.TrimSpace(part[:colonIndex])
+	// Flag names are matched in any letter case: nodelists write "ibn:24555"
+	// and "ina:host" too. A flag that is not recognised is kept as written.
+	flagName := strings.ToUpper(strings.TrimSpace(part[:colonIndex]))
 	flagValue := strings.TrimSpace(part[colonIndex+1:])
 
 	switch flagName {
@@ -119,17 +122,28 @@ func (p *Parser) parseFlagWithoutValue(
 	emailProtocols map[string][]database.EmailProtocolDetail,
 	infoFlags *[]string,
 ) {
-	switch part {
+	// Flag names are matched in any letter case, and recorded under their
+	// upper-case name; a flag that is not recognised is kept as written.
+	// The one exception is a well-formed online-time flag: there the case of
+	// each letter is the half hour, so "Tel" is 04:30 to 11:30 and not TEL.
+	name := strings.ToUpper(part)
+	if name != part {
+		if _, online := flagtable.GetTFlagInfo(part); online {
+			name = part
+		}
+	}
+
+	switch name {
 	// Connection protocol flags without values
 	case "IBN", "IFC", "ITN", "IVM", "IFT", "INA", "IP":
 		detail := database.InternetProtocolDetail{}
-		if defaultPort, ok := defaultPorts[part]; ok {
+		if defaultPort, ok := defaultPorts[name]; ok {
 			detail.Port = defaultPort
 		}
-		if protocols[part] == nil {
-			protocols[part] = []database.InternetProtocolDetail{}
+		if protocols[name] == nil {
+			protocols[name] = []database.InternetProtocolDetail{}
 		}
-		protocols[part] = append(protocols[part], detail)
+		protocols[name] = append(protocols[name], detail)
 
 	// Email protocol flags without values.
 	//
@@ -138,14 +152,14 @@ func (p *Parser) parseFlagWithoutValue(
 	// recorded as a capability here; previously it fell through to default:
 	// and landed in flags[], invisible to internet_config readers.
 	case "IEM", "IMI", "ITX", "ISE", "IUC", "EMA", "EVY":
-		if emailProtocols[part] == nil {
-			emailProtocols[part] = []database.EmailProtocolDetail{}
+		if emailProtocols[name] == nil {
+			emailProtocols[name] = []database.EmailProtocolDetail{}
 		}
-		emailProtocols[part] = append(emailProtocols[part], database.EmailProtocolDetail{})
+		emailProtocols[name] = append(emailProtocols[name], database.EmailProtocolDetail{})
 
 	// Information flags (FTS-1038)
 	case "INO4", "ICM":
-		*infoFlags = append(*infoFlags, part)
+		*infoFlags = append(*infoFlags, name)
 
 	// Alternative protocol names
 	case "BND": // Alternative name for IBN
@@ -349,12 +363,16 @@ func (p *Parser) parseAdvancedFlags(flagsStr string) ([]string, []string, []stri
 			continue
 		}
 
-		// Categorize flag
-		flagKey := strings.Split(part, ":")[0]
+		// Categorize flag. The table is spelled in upper case; nodelists,
+		// like the specification itself, also write "V32b" and "V42b".
+		// flags[] keeps the token as the line wrote it. modem_flags is
+		// the classification, read by searches, statistics and history,
+		// and gets the flag under its one name: "V32B" however written.
+		flagKey := strings.ToUpper(strings.Split(part, ":")[0])
 		if info, exists := p.ModernFlagMap[flagKey]; exists {
 			switch info.Category {
 			case "modem":
-				modemFlags = append(modemFlags, part)
+				modemFlags = append(modemFlags, strings.ToUpper(part))
 			case "internet":
 				// Handle internet flags with values
 				if colonIndex := strings.Index(part, ":"); colonIndex > 0 && info.HasValue {
