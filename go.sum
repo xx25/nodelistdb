@@ -110,6 +110,8 @@ github.com/xdg-go/scram v1.1.1/go.mod h1:RaEWvsqvNKKvBPvcKeFjrG2cJqOkHTiyTpzz23n
 github.com/xdg-go/stringprep v1.0.3/go.mod h1:W3f5j4i+9rC0kuIEJL0ky1VpHXQU3ocBgklLGvcBnW8=
 github.com/xx25/fidomail v0.1.6-0.20261214221830-22977cbf6bb7 h1:Iql9j+C6MtO5c416Qmjdc1mFxkGn4qt4Q1aFWGBUAkY=
 github.com/xx25/fidomail v0.1.6-0.20261214221830-22977cbf6bb7/go.mod h1:vmYn3jV7n0y2nEdN8wTfEUPs3GuH5KRuKrJKKRQUaaU=
+github.com/xx25/go-binkp v0.1.0 h1:uP7qoml9z2NwJJGh4tSHvi7681klCFYSpH8bL07rJUw=
+github.com/xx25/go-binkp v0.1.0/go.mod h1:pi09JbTNVCR10NvTRVHAjzvExHnVf6NtGodGMQEWk44=
 github.com/xx25/go-emsi v0.1.0 h1:mRbbjzAbSQMrgaNlonkaWCLU5A3L3/L2jSHYU3XPC5s=
 github.com/xx25/go-emsi v0.1.0/go.mod h1:PWbQGf/rolkMWtHIClwueQDKRHKXaJHAVDMBuPKlFfQ=
 github.com/xx25/go-serial/v2 v2.0.0-20260621135723-af8dce8aa671 h1:NE4+DXBTrDCQB8QUbzx158GUBdvb00ANpvsAsq4SypE=

@@ -17,6 +17,7 @@ require (
 	github.com/rs/zerolog v1.34.0
 	github.com/spf13/afero v1.15.0
 	github.com/xx25/fidomail v0.1.6-0.20261214221830-22977cbf6bb7
+	github.com/xx25/go-binkp v0.1.0
 	github.com/xx25/go-emsi v0.1.0
 	github.com/xx25/go-vmp v0.1.0
 	github.com/xx25/go-zmodem v0.0.0-20261127134736-fa5e3f74f530

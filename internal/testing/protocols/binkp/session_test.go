@@ -5,13 +5,15 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	wire "github.com/xx25/go-binkp"
 )
 
 // fakeMailer is the answering side of a BinkP session, scripted per test.
 type fakeMailer struct {
 	t      *testing.T
 	conn   net.Conn
-	frames []*Frame // every command frame read after the handshake
+	frames []*wire.Frame // every command frame read after the handshake
 }
 
 func startFakeMailer(t *testing.T, script func(m *fakeMailer)) (addr string, done chan struct{}) {
@@ -40,43 +42,43 @@ func startFakeMailer(t *testing.T, script func(m *fakeMailer)) (addr string, don
 // handshake plays the answerer: announce, read the caller's frames up to
 // M_PWD, then M_OK.
 func (m *fakeMailer) handshake() {
-	for _, f := range []*Frame{
-		CreateM_NUL("SYS", "Fake Mailer"),
-		CreateM_NUL("VER", "fake/1.0 binkp/1.1"),
-		CreateM_ADR("1:320/219@fidonet"),
+	for _, f := range []*wire.Frame{
+		wire.CmdNUL("SYS", "Fake Mailer"),
+		wire.CmdNUL("VER", "fake/1.0 binkp/1.1"),
+		wire.CmdADR("1:320/219@fidonet"),
 	} {
-		if err := WriteFrame(m.conn, f); err != nil {
+		if err := wire.WriteFrame(m.conn, f); err != nil {
 			m.t.Errorf("fake mailer write: %v", err)
 			return
 		}
 	}
 	for {
-		f, err := ReadFrame(m.conn)
+		f, err := wire.ReadFrame(m.conn)
 		if err != nil {
 			m.t.Errorf("fake mailer read during handshake: %v", err)
 			return
 		}
-		if f.Command && f.Type == M_PWD {
+		if f.Command && f.Type == wire.M_PWD {
 			break
 		}
 	}
-	if err := WriteFrame(m.conn, CreateM_OK()); err != nil {
+	if err := wire.WriteFrame(m.conn, wire.CmdOK()); err != nil {
 		m.t.Errorf("fake mailer M_OK: %v", err)
 	}
 }
 
-func (m *fakeMailer) send(f *Frame) {
-	if err := WriteFrame(m.conn, f); err != nil {
+func (m *fakeMailer) send(f *wire.Frame) {
+	if err := wire.WriteFrame(m.conn, f); err != nil {
 		m.t.Errorf("fake mailer write: %v", err)
 	}
 }
 
 // expect reads frames until one of the given type arrives, or fails.
-func (m *fakeMailer) expect(typ uint8) *Frame {
+func (m *fakeMailer) expect(typ uint8) *wire.Frame {
 	for {
-		f, err := ReadFrame(m.conn)
+		f, err := wire.ReadFrame(m.conn)
 		if err != nil {
-			m.t.Errorf("fake mailer: waiting for %s: %v", frameTypeNames[typ], err)
+			m.t.Errorf("fake mailer: waiting for %s: %v", wire.FrameTypeName(typ), err)
 			return nil
 		}
 		if !f.Command {
@@ -116,10 +118,10 @@ func runCaller(t *testing.T, addr string) *Session {
 	return s
 }
 
-func countEOB(frames []*Frame) int {
+func countEOB(frames []*wire.Frame) int {
 	n := 0
 	for _, f := range frames {
-		if f.Type == M_EOB {
+		if f.Type == wire.M_EOB {
 			n++
 		}
 	}
@@ -134,14 +136,14 @@ func TestCloseAnswersMBSESecondBatch(t *testing.T) {
 	var m2 *fakeMailer
 	addr, done := startFakeMailer(t, func(m *fakeMailer) {
 		m2 = m
-		m.send(CreateM_NUL("TRF", "0 0"))
-		m.send(&Frame{Type: M_EOB, Command: true})
-		if m.expect(M_EOB) == nil {
+		m.send(wire.CmdNUL("TRF", "0 0"))
+		m.send(wire.CmdEOB())
+		if m.expect(wire.M_EOB) == nil {
 			return
 		}
 		// "Binkp: receiver starts batch 2"
-		m.send(&Frame{Type: M_EOB, Command: true})
-		if m.expect(M_EOB) == nil {
+		m.send(wire.CmdEOB())
+		if m.expect(wire.M_EOB) == nil {
 			return
 		}
 		// Batch 2 saw fewer than three frames: session complete, we close.
@@ -163,8 +165,8 @@ func TestCloseAcceptsRemoteHangupAfterFirstEOB(t *testing.T) {
 	var m2 *fakeMailer
 	addr, done := startFakeMailer(t, func(m *fakeMailer) {
 		m2 = m
-		m.send(&Frame{Type: M_EOB, Command: true})
-		m.expect(M_EOB)
+		m.send(wire.CmdEOB())
+		m.expect(wire.M_EOB)
 	})
 	s := runCaller(t, addr)
 	_ = s.Close()
@@ -178,8 +180,8 @@ func TestCloseAcceptsRemoteHangupAfterFirstEOB(t *testing.T) {
 // idle window, after which we hang up ourselves.
 func TestCloseGivesUpOnSilentRemote(t *testing.T) {
 	addr, done := startFakeMailer(t, func(m *fakeMailer) {
-		m.send(&Frame{Type: M_EOB, Command: true})
-		m.expect(M_EOB)
+		m.send(wire.CmdEOB())
+		m.expect(wire.M_EOB)
 		m.expectClose()
 	})
 	s := runCaller(t, addr)
@@ -198,21 +200,21 @@ func TestCloseDeclinesOfferedFile(t *testing.T) {
 	var m2 *fakeMailer
 	addr, done := startFakeMailer(t, func(m *fakeMailer) {
 		m2 = m
-		m.send(&Frame{Type: M_FILE, Command: true, Data: []byte("00000001.pkt 123 1700000000 0")})
-		if m.expect(M_SKIP) == nil {
+		m.send(&wire.Frame{Type: wire.M_FILE, Command: true, Data: []byte("00000001.pkt 123 1700000000 0")})
+		if m.expect(wire.M_SKIP) == nil {
 			return
 		}
 		// The caller's own M_EOB went out before it read our offer, so by
 		// now it has been read; after ours the session is complete.
-		m.send(&Frame{Type: M_EOB, Command: true})
+		m.send(wire.CmdEOB())
 		m.expectClose()
 	})
 	s := runCaller(t, addr)
 	_ = s.Close()
 	<-done
-	var skip *Frame
+	var skip *wire.Frame
 	for _, f := range m2.frames {
-		if f.Type == M_SKIP {
+		if f.Type == wire.M_SKIP {
 			skip = f
 		}
 	}
@@ -233,15 +235,15 @@ func TestCloseAnswersReopenAfterChatter(t *testing.T) {
 	var m2 *fakeMailer
 	addr, done := startFakeMailer(t, func(m *fakeMailer) {
 		m2 = m
-		m.send(&Frame{Type: M_EOB, Command: true})
-		if m.expect(M_EOB) == nil {
+		m.send(wire.CmdEOB())
+		if m.expect(wire.M_EOB) == nil {
 			return
 		}
 		for i := 0; i < endOfSessionRounds+2; i++ {
-			m.send(CreateM_NUL("NOP", "chatter"))
+			m.send(wire.CmdNUL("NOP", "chatter"))
 		}
-		m.send(&Frame{Type: M_EOB, Command: true})
-		m.expect(M_EOB)
+		m.send(wire.CmdEOB())
+		m.expect(wire.M_EOB)
 	})
 	s := runCaller(t, addr)
 	_ = s.Close()
@@ -256,7 +258,7 @@ func TestCloseAnswersReopenAfterChatter(t *testing.T) {
 func TestCloseCapsFramesFromChatteringPeer(t *testing.T) {
 	addr, done := startFakeMailer(t, func(m *fakeMailer) {
 		for i := 0; i < endOfSessionFrames*3; i++ {
-			if err := WriteFrame(m.conn, CreateM_NUL("NOP", "chatter")); err != nil {
+			if err := wire.WriteFrame(m.conn, wire.CmdNUL("NOP", "chatter")); err != nil {
 				return
 			}
 		}
@@ -278,8 +280,8 @@ func TestCloseBoundsBatchRounds(t *testing.T) {
 	addr, done := startFakeMailer(t, func(m *fakeMailer) {
 		m2 = m
 		for i := 0; i < endOfSessionRounds+3; i++ {
-			m.send(&Frame{Type: M_EOB, Command: true})
-			f, err := ReadFrame(m.conn)
+			m.send(wire.CmdEOB())
+			f, err := wire.ReadFrame(m.conn)
 			if err != nil {
 				return
 			}

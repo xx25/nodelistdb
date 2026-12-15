@@ -1,12 +1,26 @@
+// Package binkp is the BinkP probe: it calls a mailer, reads what the mailer
+// announces about itself, and ends the session the way the mailer expects
+// without transferring anything.
+//
+// The frames themselves — the two-byte header, the command types, M_NUL and
+// M_ADR parsing — are the shared go-binkp library's, imported as wire. What
+// is here is the probe's own state machine: what counts as an answer, and how
+// an empty session is closed out. That differs on purpose from a mailer's
+// session, which is why the library's Session is not used.
 package binkp
 
 import (
+	"encoding/binary"
+	"errors"
 	"fmt"
-	"github.com/nodelistdb/internal/testing/logging"
 	"io"
 	"net"
 	"strings"
 	"time"
+
+	wire "github.com/xx25/go-binkp"
+
+	"github.com/nodelistdb/internal/testing/logging"
 )
 
 // NodeInfo contains information about a remote BinkP node
@@ -116,21 +130,21 @@ func (s *Session) Handshake() error {
 // sendOurInfo sends our M_NUL frames
 func (s *Session) sendOurInfo() error {
 	// System info
-	frames := []*Frame{
-		CreateM_NUL("SYS", s.systemName),
-		CreateM_NUL("ZYZ", s.sysop),
-		CreateM_NUL("LOC", s.location),
-		CreateM_NUL("VER", "NodelistDB/1.0 binkp/1.1"),
-		CreateM_NUL("TIME", time.Now().Format(time.RFC822)),
+	frames := []*wire.Frame{
+		wire.CmdNUL("SYS", s.systemName),
+		wire.CmdNUL("ZYZ", s.sysop),
+		wire.CmdNUL("LOC", s.location),
+		wire.CmdNUL("VER", "NodelistDB/1.0 binkp/1.1"),
+		wire.CmdNUL("TIME", time.Now().Format(time.RFC822)),
 		// Don't advertise CRAM-MD5 since we're not implementing it for testing
-		// CreateM_NUL("OPT", "CRAM-MD5"),
+		// wire.CmdNUL("OPT", "CRAM-MD5"),
 	}
 
 	for _, frame := range frames {
 		if s.debug {
 			logging.Debugf("BinkP: Sending %s", frame)
 		}
-		if err := WriteFrame(s.conn, frame); err != nil {
+		if err := wire.WriteFrame(s.conn, frame); err != nil {
 			return err
 		}
 	}
@@ -140,20 +154,20 @@ func (s *Session) sendOurInfo() error {
 
 // sendOurAddress sends our M_ADR frame
 func (s *Session) sendOurAddress() error {
-	frame := CreateM_ADR(s.localAddress)
+	frame := wire.CmdADR(s.localAddress)
 	if s.debug {
 		logging.Debugf("BinkP: Sending M_ADR %s", s.localAddress)
 	}
-	return WriteFrame(s.conn, frame)
+	return wire.WriteFrame(s.conn, frame)
 }
 
 // sendPassword sends M_PWD frame
 func (s *Session) sendPassword(password string) error {
-	frame := CreateM_PWD(password)
+	frame := wire.CmdPWD(password)
 	if s.debug {
 		logging.Debugf("BinkP: Sending M_PWD")
 	}
-	return WriteFrame(s.conn, frame)
+	return wire.WriteFrame(s.conn, frame)
 }
 
 // receiveRemoteInfo receives and parses remote node information
@@ -164,12 +178,19 @@ func (s *Session) receiveRemoteInfo() error {
 	receivedADR := false
 	frameCount := 0
 	maxFrames := 50 // Prevent infinite loop
+	// Empty frames never reach this loop to be counted; the guard counts them.
+	stream := &emptyFrameGuard{r: s.conn, limit: maxFrames}
 
 	for frameCount < maxFrames {
-		frame, err := ReadFrame(s.conn)
+		frame, err := wire.ReadFrame(stream)
 		if err != nil {
 			if err == io.EOF && receivedADR {
 				// Connection closed after we got address - might be OK
+				break
+			}
+			if errors.Is(err, errTooManyEmptyFrames) {
+				// The same verdict as running out of frames: judged below
+				// by what the remote managed to announce first.
 				break
 			}
 			return fmt.Errorf("failed to read frame: %w", err)
@@ -182,27 +203,27 @@ func (s *Session) receiveRemoteInfo() error {
 		}
 
 		switch frame.Type {
-		case M_NUL:
+		case wire.M_NUL:
 			// Parse M_NUL frame
-			key, value := ParseM_NUL(frame.Data)
+			key, value := wire.ParseNUL(frame.Data)
 			if s.debug {
 				logging.Debugf("BinkP: M_NUL parsed: key=[%s] value=[%s] (raw=%q)", key, value, frame.Data)
 			}
 			s.parseM_NUL(key, value)
 
-		case M_ADR:
+		case wire.M_ADR:
 			// Parse addresses
-			s.remoteInfo.Addresses = ParseAddresses(frame.Data)
+			s.remoteInfo.Addresses = wire.ParseAddresses(frame.Data)
 			receivedADR = true
 			if s.debug {
 				logging.Debugf("BinkP: Remote addresses: %v", s.remoteInfo.Addresses)
 			}
 
-		case M_PWD:
+		case wire.M_PWD:
 			// Remote sent password
 			s.remoteInfo.Password = string(frame.Data)
 
-		case M_OK:
+		case wire.M_OK:
 			// Remote accepts our handshake
 			if s.debug {
 				logging.Debugf("BinkP: Remote sent M_OK - handshake complete")
@@ -210,16 +231,16 @@ func (s *Session) receiveRemoteInfo() error {
 			// Handshake complete - authentication accepted
 			return nil
 
-		case M_ERR:
+		case wire.M_ERR:
 			// Remote reported error
 			errMsg := string(frame.Data)
 			return fmt.Errorf("remote error: %s", errMsg)
 
-		case M_BSY:
+		case wire.M_BSY:
 			// Remote is busy
 			return fmt.Errorf("remote is busy")
 
-		case M_EOB:
+		case wire.M_EOB:
 			// End of batch - remote has no files for us
 			s.remoteEOBRecvd = true
 
@@ -347,7 +368,8 @@ func (s *Session) endSession() {
 	frames := 0
 	deadline := time.Now().Add(s.timeout + time.Duration(endOfSessionRounds)*eobIdleWindow)
 	s.closeBy = deadline
-	read := func(within time.Duration) (*Frame, error) {
+	stream := &emptyFrameGuard{r: s.conn, limit: endOfSessionFrames}
+	read := func(within time.Duration) (*wire.Frame, error) {
 		frames++
 		if frames > endOfSessionFrames || time.Now().After(deadline) {
 			return nil, fmt.Errorf("end of session budget exhausted")
@@ -355,7 +377,7 @@ func (s *Session) endSession() {
 		if remaining := time.Until(deadline); remaining < within {
 			within = remaining
 		}
-		return s.readFrameWithin(within)
+		return s.readFrameWithin(stream, within)
 	}
 	for round := 0; round < endOfSessionRounds; round++ {
 		if !localEOB {
@@ -370,9 +392,9 @@ func (s *Session) endSession() {
 				return
 			}
 			switch s.absorbFrame(frame) {
-			case M_EOB:
+			case wire.M_EOB:
 				remoteEOB = true
-			case M_ERR, M_BSY:
+			case wire.M_ERR, wire.M_BSY:
 				return
 			}
 		}
@@ -388,9 +410,9 @@ func (s *Session) endSession() {
 				return
 			}
 			switch s.absorbFrame(frame) {
-			case M_EOB:
+			case wire.M_EOB:
 				reopened = true
-			case M_ERR, M_BSY:
+			case wire.M_ERR, wire.M_BSY:
 				return
 			}
 		}
@@ -402,39 +424,91 @@ func (s *Session) endSession() {
 // for the caller to act on (0 for data frames and anything not a command).
 // M_FILE is answered with M_SKIP so that a remote with mail for us finishes
 // its batch instead of waiting for a receiver that is not there.
-func (s *Session) absorbFrame(frame *Frame) uint8 {
+func (s *Session) absorbFrame(frame *wire.Frame) uint8 {
 	if !frame.Command {
 		return 0
 	}
 	switch frame.Type {
-	case M_EOB:
+	case wire.M_EOB:
 		s.remoteEOBRecvd = true
 		if s.debug {
 			logging.Debugf("BinkP: Received remote M_EOB")
 		}
-	case M_FILE:
+	case wire.M_FILE:
 		if s.debug {
 			logging.Debugf("BinkP: Remote offered %q; declining with M_SKIP", frame.Data)
 		}
 		_ = s.conn.SetWriteDeadline(s.writeDeadline())
-		_ = WriteFrame(s.conn, &Frame{Type: M_SKIP, Command: true, Data: frame.Data})
-	case M_NUL:
-		key, value := ParseM_NUL(frame.Data)
+		_ = wire.WriteFrame(s.conn, wire.NewCommandFrame(wire.M_SKIP, frame.Data))
+	case wire.M_NUL:
+		key, value := wire.ParseNUL(frame.Data)
 		s.parseM_NUL(key, value)
 	}
 	return frame.Type
 }
 
-func (s *Session) readFrameWithin(d time.Duration) (*Frame, error) {
+func (s *Session) readFrameWithin(stream io.Reader, d time.Duration) (*wire.Frame, error) {
 	_ = s.conn.SetReadDeadline(time.Now().Add(d))
-	return ReadFrame(s.conn)
+	return wire.ReadFrame(stream)
+}
+
+// errTooManyEmptyFrames ends a read once a peer has sent more frames of size
+// zero than the phase allows.
+var errTooManyEmptyFrames = errors.New("too many empty frames")
+
+// emptyFrameGuard is the connection as the frame reader sees it, with one
+// thing added: it counts frames of size zero and refuses to read on once
+// there have been more than limit.
+//
+// Such a frame is obsolete and is skipped inside the library's ReadFrame
+// without being returned (FTS-1026 section 4), so the loops in this file
+// never see one and their frame budgets cannot count it. A peer sending
+// nothing but two-byte empty headers would keep a single ReadFrame call
+// reading, one system call per header, until the read deadline: a worker
+// held and a core kept busy for the whole timeout. The guard follows the
+// framing just far enough to know where each header is.
+//
+// One guard serves one phase of a session and must start on a frame boundary.
+type emptyFrameGuard struct {
+	r       io.Reader
+	limit   int     // empty frames tolerated in this phase
+	empties int     // empty frames seen
+	hdr     [2]byte // the header being collected
+	hdrLen  int     // bytes of it held
+	body    int     // bytes of the current frame's body still to come
+}
+
+func (g *emptyFrameGuard) Read(p []byte) (int, error) {
+	if g.empties > g.limit {
+		return 0, errTooManyEmptyFrames
+	}
+	n, err := g.r.Read(p)
+	for seen := p[:n]; len(seen) > 0; {
+		if g.body > 0 {
+			skip := min(g.body, len(seen))
+			g.body -= skip
+			seen = seen[skip:]
+			continue
+		}
+		g.hdr[g.hdrLen] = seen[0]
+		g.hdrLen++
+		seen = seen[1:]
+		if g.hdrLen == len(g.hdr) {
+			g.hdrLen = 0
+			g.body = int(binary.BigEndian.Uint16(g.hdr[:]) & 0x7FFF)
+			if g.body == 0 {
+				g.empties++
+			}
+		}
+	}
+	return n, err
 }
 
 // writeEOB sends an M_EOB unconditionally; sendEOB is the once-only form the
 // handshake uses.
 func (s *Session) writeEOB() error {
 	_ = s.conn.SetWriteDeadline(s.writeDeadline())
-	err := WriteFrame(s.conn, &Frame{Type: M_EOB, Command: true})
+	err := wire.WriteFrame(s.conn, wire.CmdEOB())
 	if err == nil {
 		s.localEOBSent = true
 		if s.debug {
