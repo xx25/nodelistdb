@@ -74,9 +74,6 @@ type Parser struct {
 
 	// Reusable maps to reduce allocations (performance optimization)
 	nodeTracker map[string][]int // key: "zone:net/node", value: slice of indices
-
-	// Pre-compiled regex patterns for common operations
-	crcPattern *regexp.Regexp
 }
 
 // New creates a new parser instance with default configuration.
@@ -101,7 +98,6 @@ func New(verbose bool) *Parser {
 		nodeTracker: make(map[string][]int, 1000),
 
 		// Pre-compile commonly used regex patterns
-		crcPattern: regexp.MustCompile(`CRC-?(\w+)`),
 	}
 }
 
@@ -300,6 +296,33 @@ func (p *Parser) openFileReader(filePath string) (io.Reader, func(), error) {
 	return reader, closeFunc, nil
 }
 
+// headerCRC reads the CRC a nodelist declares about itself in a header
+// comment line.
+//
+// FTS-5000 puts it on the first line of the file, as the decimal number
+// after the last colon (";A FidoNet Nodelist for Friday, October 3, 1986 --
+// Day number 276 : 20179"), and keepers add text of their own before it, so
+// the number is found from the right. Only the first line is read that way:
+// later comments have colons of their own.
+// A comment that spells it out as "CRC-20179" or "CRC20179" is read wherever
+// it stands. The value is reported, not checked against the file.
+func headerCRC(line string, first bool) (uint16, bool) {
+	if first {
+		if colon := strings.LastIndexByte(line, ':'); colon >= 0 {
+			if n, err := strconv.ParseUint(strings.TrimSpace(line[colon+1:]), 10, 16); err == nil {
+				return uint16(n), true
+			}
+		}
+	}
+	if i := strings.Index(line, "CRC"); i >= 0 {
+		digits, _, _ := strings.Cut(strings.TrimPrefix(line[i+3:], "-"), " ")
+		if n, err := strconv.ParseUint(digits, 10, 16); err == nil {
+			return uint16(n), true
+		}
+	}
+	return 0, false
+}
+
 // parseFileContent reads and parses the content of a nodelist file.
 func (p *Parser) parseFileContent(reader io.Reader, filePath string, estimatedNodes int) ([]database.Node, []database.Point, time.Time, int, uint16, error) {
 	// Pre-allocate nodes slice with estimated capacity for better performance
@@ -344,6 +367,9 @@ func (p *Parser) parseFileContent(reader io.Reader, filePath string, estimatedNo
 
 		// Parse header comments
 		if strings.HasPrefix(line, ";A") || strings.HasPrefix(line, ";S") {
+			if crc, ok := headerCRC(line, lineNum == 1); ok {
+				fileCRC = crc
+			}
 			if !headerParsed {
 				date, dayNum, err := p.extractDateFromLine(line)
 				if err == nil {
@@ -354,12 +380,6 @@ func (p *Parser) parseFileContent(reader io.Reader, filePath string, estimatedNo
 						fmt.Printf("  Header parsing successful: %s (Day %d, CRC %d)\n",
 							nodelistDate.Format("2006-01-02"), dayNumber, fileCRC)
 					}
-				}
-			}
-			// Extract CRC if present
-			if crcMatch := p.crcPattern.FindStringSubmatch(line); len(crcMatch) > 1 {
-				if crc, err := strconv.ParseUint(crcMatch[1], 16, 16); err == nil {
-					fileCRC = uint16(crc)
 				}
 			}
 			continue
