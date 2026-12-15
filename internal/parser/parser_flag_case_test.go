@@ -80,3 +80,12 @@ func TestAnOnlineTimeFlagKeepsItsLetters(t *testing.T) {
 		t.Errorf("TEL: flags %v, protocols %+v; want ITN", flags, config.Protocols)
 	}
 }
+
+// The ISDN capability flags of FTS-5001 section 5.8 are modem flags, all of
+// them and not X75 alone.
+func TestISDNFlagsAreModemFlags(t *testing.T) {
+	_, modem, _ := parseFlagsForTest(t, "CM,XA,V110L,V110H,V120L,V120H,X75,ISDN,MO")
+	if want := []string{"V110L", "V110H", "V120L", "V120H", "X75", "ISDN"}; !slices.Equal(modem, want) {
+		t.Errorf("modem flags %v, want %v", modem, want)
+	}
+}
