@@ -17,8 +17,8 @@ import (
 
 	"github.com/nodelistdb/internal/testing/timeavail"
 	"github.com/nodelistdb/internal/version"
-	"github.com/xx25/fidomail/pkg/modem"
 	"github.com/xx25/go-emsi"
+	"github.com/xx25/go-modem"
 )
 
 // CLI flags
@@ -502,7 +502,7 @@ func main() {
 	modemCfg := modem.Config{
 		Device:   cfg.Modem.Device,
 		BaudRate: cfg.Modem.BaudRate,
-		// Explicit: pkg/modem defaults unset FlowControl to FlowHardware
+		// Explicit: go-modem defaults unset FlowControl to FlowHardware
 		// (RTS/CTS), but this rig always ran without flow control — the
 		// pre-migration modem code never enabled CTS/RTS.
 		FlowControl:      modem.FlowNone,

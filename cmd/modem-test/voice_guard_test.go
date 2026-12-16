@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/xx25/fidomail/pkg/modem"
+	"github.com/xx25/go-modem"
 )
 
 func TestParseFailureReport(t *testing.T) {
@@ -88,7 +88,7 @@ func TestParseFailureReport(t *testing.T) {
 			wantVoice:  true,
 		},
 		{
-			// pkg/modem has no VOICE terminal: this is how it arrives.
+			// go-modem has no VOICE terminal: this is how it arrives.
 			name:       "VOICE as an unknown dial response",
 			patterns:   patterns,
 			dialError:  "unknown response: \r\nVOICE\r\n",

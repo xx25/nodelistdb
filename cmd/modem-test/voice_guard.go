@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/xx25/fidomail/pkg/modem"
+	"github.com/xx25/go-modem"
 )
 
 // defaultDoNotCallFile is used when do_not_call_file is not configured.
@@ -283,7 +283,7 @@ func disconnectReason(response string) string {
 	return ""
 }
 
-// dialErrorIsVoice recognises the VOICE result code in a dial error. pkg/modem
+// dialErrorIsVoice recognises the VOICE result code in a dial error. go-modem
 // does not know VOICE as a terminal result, so it surfaces as
 // "unknown response: VOICE" rather than as the bare code.
 func dialErrorIsVoice(dialError string) bool {

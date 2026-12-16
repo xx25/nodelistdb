@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/xx25/fidomail/pkg/modem"
+	"github.com/xx25/go-modem"
 )
 
 // modemRecoverInterval is the pause between attempts to bring a modem back.

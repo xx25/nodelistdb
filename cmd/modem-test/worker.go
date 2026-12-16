@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/nodelistdb/internal/testing/timeavail"
-	"github.com/xx25/fidomail/pkg/modem"
 	"github.com/xx25/go-emsi"
+	"github.com/xx25/go-modem"
 )
 
 // WorkerResult holds the result of a single test from a worker.
@@ -107,7 +107,7 @@ func newModemWorker(
 	modemCfg := modem.Config{
 		Device:   config.Device,
 		BaudRate: config.BaudRate,
-		// Explicit: pkg/modem defaults unset FlowControl to FlowHardware
+		// Explicit: go-modem defaults unset FlowControl to FlowHardware
 		// (RTS/CTS), but this rig always ran without flow control — the
 		// pre-migration modem code never enabled CTS/RTS.
 		FlowControl:      modem.FlowNone,

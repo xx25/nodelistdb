@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package main tests the dial loops' handling of a voice answer against a
-// scripted modem on a pseudo-terminal: the real pkg/modem talks to it, so the
+// scripted modem on a pseudo-terminal: the real go-modem talks to it, so the
 // retry decisions are exercised exactly as they run in production. Nothing
 // here can reach a telephone line.
 package main
@@ -17,7 +17,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/xx25/fidomail/pkg/modem"
+	"github.com/xx25/go-modem"
 )
 
 // scriptedModem answers AT commands on the master side of a pty.

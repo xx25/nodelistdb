@@ -13,22 +13,20 @@ require (
 	github.com/likexian/whois v1.15.7
 	github.com/likexian/whois-parser v1.24.21
 	github.com/mattn/go-sqlite3 v1.14.45
-	github.com/mfkenney/go-serial/v2 v2.0.0
 	github.com/rs/zerolog v1.34.0
 	github.com/spf13/afero v1.15.0
-	github.com/xx25/fidomail v0.1.6-0.20261214221830-22977cbf6bb7
 	github.com/xx25/go-binkp v0.1.0
 	github.com/xx25/go-emsi v0.1.0
+	github.com/xx25/go-modem v0.1.0
+	github.com/xx25/go-serial/v2 v2.0.0
 	github.com/xx25/go-vmp v0.1.0
-	github.com/xx25/go-zmodem v0.0.0-20261127134736-fa5e3f74f530
+	github.com/xx25/go-zmodem v0.1.0
 	golang.org/x/net v0.48.0
 	golang.org/x/sync v0.19.0
 	golang.org/x/text v0.32.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 	gopkg.in/yaml.v3 v3.0.1
 )
-
-replace github.com/mfkenney/go-serial/v2 => github.com/xx25/go-serial/v2 v2.0.0-20260621135723-af8dce8aa671
 
 require (
 	filippo.io/edwards25519 v1.1.0 // indirect
