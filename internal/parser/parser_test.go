@@ -3,11 +3,14 @@ package parser
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nodelistdb/internal/database"
+	"github.com/xx25/go-nodelist"
 )
 
 func TestSanitizeUTF8(t *testing.T) {
@@ -410,55 +413,6 @@ func TestParseUint32(t *testing.T) {
 	}
 }
 
-func TestParserParseMonth(t *testing.T) {
-	// Create a parser for testing methods
-	p := New(false)
-
-	tests := []struct {
-		name     string
-		month    string
-		expected int
-	}{
-		{"january full", "January", 1},
-		{"january abbrev", "Jan", 1},
-		{"february full", "February", 2},
-		{"february abbrev", "Feb", 2},
-		{"march full", "March", 3},
-		{"march abbrev", "Mar", 3},
-		{"april full", "April", 4},
-		{"april abbrev", "Apr", 4},
-		{"may", "May", 5},
-		{"june full", "June", 6},
-		{"june abbrev", "Jun", 6},
-		{"july full", "July", 7},
-		{"july abbrev", "Jul", 7},
-		{"august full", "August", 8},
-		{"august abbrev", "Aug", 8},
-		{"september full", "September", 9},
-		{"september abbrev", "Sep", 9},
-		{"october full", "October", 10},
-		{"october abbrev", "Oct", 10},
-		{"november full", "November", 11},
-		{"november abbrev", "Nov", 11},
-		{"december full", "December", 12},
-		{"december abbrev", "Dec", 12},
-		{"lowercase", "january", 1},
-		{"uppercase", "JANUARY", 1},
-		{"mixed case", "JaNuArY", 1},
-		{"invalid month", "NotAMonth", 0},
-		{"empty string", "", 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := p.parseMonth(tt.month)
-			if result != tt.expected {
-				t.Errorf("parseMonth(%q) = %d, want %d", tt.month, result, tt.expected)
-			}
-		})
-	}
-}
-
 func TestParserExtractYearFromPath(t *testing.T) {
 	p := New(false)
 
@@ -483,326 +437,6 @@ func TestParserExtractYearFromPath(t *testing.T) {
 			result := p.extractYearFromPath(tt.path)
 			if result != tt.expected {
 				t.Errorf("extractYearFromPath(%q) = %d, want %d", tt.path, result, tt.expected)
-			}
-		})
-	}
-}
-
-func TestParseNodeFields(t *testing.T) {
-	p := New(false)
-
-	tests := []struct {
-		name       string
-		line       string
-		wantType   string
-		wantNum    string
-		wantSystem string
-		wantLoc    string
-		wantSysop  string
-		wantPhone  string
-		wantSpeed  uint32
-		wantFlags  string
-		wantError  bool
-	}{
-		{
-			name:       "standard node line",
-			line:       "Hub,100,Test_BBS,New_York_NY,John_Doe,1-212-555-1234,9600,CM,IBN",
-			wantType:   "Hub",
-			wantNum:    "100",
-			wantSystem: "Test_BBS",
-			wantLoc:    "New_York_NY",
-			wantSysop:  "John_Doe",
-			wantPhone:  "1-212-555-1234",
-			wantSpeed:  9600,
-			wantFlags:  "CM,IBN",
-			wantError:  false,
-		},
-		{
-			name:       "node with negative number (legacy format)",
-			line:       ",-100,Legacy_BBS,City,Sysop,000-000-000,2400",
-			wantType:   "",
-			wantNum:    "100",
-			wantSystem: "Legacy_BBS",
-			wantLoc:    "City",
-			wantSysop:  "Sysop",
-			wantPhone:  "000-000-000",
-			wantSpeed:  2400,
-			wantFlags:  "",
-			wantError:  false,
-		},
-		{
-			name:       "node without flags",
-			line:       ",1,Simple_BBS,Location,Operator,123-456-7890,14400",
-			wantType:   "",
-			wantNum:    "1",
-			wantSystem: "Simple_BBS",
-			wantLoc:    "Location",
-			wantSysop:  "Operator",
-			wantPhone:  "123-456-7890",
-			wantSpeed:  14400,
-			wantFlags:  "",
-			wantError:  false,
-		},
-		{
-			name:       "zone coordinator",
-			line:       "Zone,2,Zone2_HQ,Europe,Coordinator,00-000-000,9600,CM",
-			wantType:   "Zone",
-			wantNum:    "2",
-			wantSystem: "Zone2_HQ",
-			wantLoc:    "Europe",
-			wantSysop:  "Coordinator",
-			wantPhone:  "00-000-000",
-			wantSpeed:  9600,
-			wantFlags:  "CM",
-			wantError:  false,
-		},
-		{
-			name:      "insufficient fields",
-			line:      "Hub,100,Test",
-			wantError: true,
-		},
-		{
-			name:       "whitespace handling",
-			line:       " Hub , 100 , Test_BBS , Location , Sysop , Phone , 9600 , CM ",
-			wantType:   "Hub",
-			wantNum:    "100",
-			wantSystem: "Test_BBS",
-			wantLoc:    "Location",
-			wantSysop:  "Sysop",
-			wantPhone:  "Phone",
-			wantSpeed:  9600,
-			wantFlags:  " CM ", // flags string preserves the joined remainder
-			wantError:  false,
-		},
-		{
-			name:       "invalid speed (non-numeric)",
-			line:       ",1,BBS,City,Op,Phone,FAST,CM",
-			wantType:   "",
-			wantNum:    "1",
-			wantSystem: "BBS",
-			wantLoc:    "City",
-			wantSysop:  "Op",
-			wantPhone:  "Phone",
-			wantSpeed:  0, // Invalid speed results in 0
-			wantFlags:  "CM",
-			wantError:  false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			nodeType, nodeNum, system, loc, sysop, phone, speed, flags, err := p.parseNodeFields(tt.line)
-
-			if tt.wantError {
-				if err == nil {
-					t.Errorf("parseNodeFields(%q) expected error, got nil", tt.line)
-				}
-				return
-			}
-
-			if err != nil {
-				t.Errorf("parseNodeFields(%q) unexpected error: %v", tt.line, err)
-				return
-			}
-
-			if nodeType != tt.wantType {
-				t.Errorf("nodeType = %q, want %q", nodeType, tt.wantType)
-			}
-			if nodeNum != tt.wantNum {
-				t.Errorf("nodeNum = %q, want %q", nodeNum, tt.wantNum)
-			}
-			if system != tt.wantSystem {
-				t.Errorf("system = %q, want %q", system, tt.wantSystem)
-			}
-			if loc != tt.wantLoc {
-				t.Errorf("location = %q, want %q", loc, tt.wantLoc)
-			}
-			if sysop != tt.wantSysop {
-				t.Errorf("sysop = %q, want %q", sysop, tt.wantSysop)
-			}
-			if phone != tt.wantPhone {
-				t.Errorf("phone = %q, want %q", phone, tt.wantPhone)
-			}
-			if speed != tt.wantSpeed {
-				t.Errorf("speed = %d, want %d", speed, tt.wantSpeed)
-			}
-			if flags != tt.wantFlags {
-				t.Errorf("flags = %q, want %q", flags, tt.wantFlags)
-			}
-		})
-	}
-}
-
-func TestParseNodeType(t *testing.T) {
-	tests := []struct {
-		name      string
-		nodeType  string
-		nodeNum   string
-		initZone  int
-		initNet   int
-		wantType  string
-		wantZone  int
-		wantNet   int
-		wantNode  int
-		wantError bool
-	}{
-		{
-			name:      "empty type (normal node)",
-			nodeType:  "",
-			nodeNum:   "100",
-			initZone:  1,
-			initNet:   5001,
-			wantType:  "Node",
-			wantZone:  1,
-			wantNet:   5001,
-			wantNode:  100,
-			wantError: false,
-		},
-		{
-			name:      "zone coordinator",
-			nodeType:  "Zone",
-			nodeNum:   "2",
-			initZone:  1,
-			initNet:   1,
-			wantType:  "Zone",
-			wantZone:  2,
-			wantNet:   2,
-			wantNode:  0,
-			wantError: false,
-		},
-		{
-			name:      "region coordinator",
-			nodeType:  "Region",
-			nodeNum:   "17",
-			initZone:  1,
-			initNet:   1,
-			wantType:  "Region",
-			wantZone:  1,
-			wantNet:   17,
-			wantNode:  0,
-			wantError: false,
-		},
-		{
-			name:      "host (network coordinator)",
-			nodeType:  "Host",
-			nodeNum:   "5020",
-			initZone:  2,
-			initNet:   1,
-			wantType:  "Host",
-			wantZone:  2,
-			wantNet:   5020,
-			wantNode:  0,
-			wantError: false,
-		},
-		{
-			name:      "hub node",
-			nodeType:  "Hub",
-			nodeNum:   "100",
-			initZone:  1,
-			initNet:   5001,
-			wantType:  "Hub",
-			wantZone:  1,
-			wantNet:   5001,
-			wantNode:  100,
-			wantError: false,
-		},
-		{
-			name:      "pvt node",
-			nodeType:  "Pvt",
-			nodeNum:   "50",
-			initZone:  1,
-			initNet:   5001,
-			wantType:  "Pvt",
-			wantZone:  1,
-			wantNet:   5001,
-			wantNode:  50,
-			wantError: false,
-		},
-		{
-			name:      "hold node",
-			nodeType:  "Hold",
-			nodeNum:   "25",
-			initZone:  1,
-			initNet:   5001,
-			wantType:  "Hold",
-			wantZone:  1,
-			wantNet:   5001,
-			wantNode:  25,
-			wantError: false,
-		},
-		{
-			name:      "down node",
-			nodeType:  "Down",
-			nodeNum:   "10",
-			initZone:  1,
-			initNet:   5001,
-			wantType:  "Down",
-			wantZone:  1,
-			wantNet:   5001,
-			wantNode:  10,
-			wantError: false,
-		},
-		{
-			name:      "case insensitive zone",
-			nodeType:  "ZONE",
-			nodeNum:   "3",
-			initZone:  1,
-			initNet:   1,
-			wantType:  "Zone",
-			wantZone:  3,
-			wantNet:   3,
-			wantNode:  0,
-			wantError: false,
-		},
-		{
-			name:      "invalid node number",
-			nodeType:  "",
-			nodeNum:   "abc",
-			initZone:  1,
-			initNet:   5001,
-			wantError: true,
-		},
-		{
-			name:      "unknown node type",
-			nodeType:  "Unknown",
-			nodeNum:   "1",
-			initZone:  1,
-			initNet:   1,
-			wantError: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			p := New(false)
-			p.Context.CurrentZone = tt.initZone
-			p.Context.CurrentNet = tt.initNet
-
-			nodeType, zone, net, node, _, err := p.parseNodeType(tt.nodeType, tt.nodeNum)
-
-			if tt.wantError {
-				if err == nil {
-					t.Errorf("parseNodeType(%q, %q) expected error, got nil", tt.nodeType, tt.nodeNum)
-				}
-				return
-			}
-
-			if err != nil {
-				t.Errorf("parseNodeType(%q, %q) unexpected error: %v", tt.nodeType, tt.nodeNum, err)
-				return
-			}
-
-			if nodeType != tt.wantType {
-				t.Errorf("nodeType = %q, want %q", nodeType, tt.wantType)
-			}
-			if zone != tt.wantZone {
-				t.Errorf("zone = %d, want %d", zone, tt.wantZone)
-			}
-			if net != tt.wantNet {
-				t.Errorf("net = %d, want %d", net, tt.wantNet)
-			}
-			if node != tt.wantNode {
-				t.Errorf("node = %d, want %d", node, tt.wantNode)
 			}
 		})
 	}
@@ -1235,112 +869,38 @@ func TestParseFlagsWithConfigJSONContent(t *testing.T) {
 	})
 }
 
-func TestHasFlag(t *testing.T) {
+func TestModemFlags(t *testing.T) {
 	p := New(false)
-
-	tests := []struct {
-		name   string
-		flags  []string
-		flag   string
-		expect bool
-	}{
-		{
-			name:   "flag exists",
-			flags:  []string{"CM", "MO", "IBN"},
-			flag:   "CM",
-			expect: true,
-		},
-		{
-			name:   "flag not exists",
-			flags:  []string{"CM", "MO"},
-			flag:   "IBN",
-			expect: false,
-		},
-		{
-			name:   "case insensitive match",
-			flags:  []string{"cm", "mo"},
-			flag:   "CM",
-			expect: true,
-		},
-		{
-			name:   "empty flags",
-			flags:  []string{},
-			flag:   "CM",
-			expect: false,
-		},
-		{
-			name:   "nil flags",
-			flags:  nil,
-			flag:   "CM",
-			expect: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := p.hasFlag(tt.flags, tt.flag)
-			if result != tt.expect {
-				t.Errorf("hasFlag(%v, %q) = %v, want %v", tt.flags, tt.flag, result, tt.expect)
-			}
-		})
+	for field, want := range map[string][]string{
+		"":                           nil,
+		"V32B,V34,HST":               {"V32B", "V34", "HST"},
+		"IBN:24554,ITN:23":           nil,
+		"V34,IBN:24554,hst,CM":       {"V34", "HST"},
+		"CM,XA,UV32b,ISDN,V42b,V34+": {"V32B", "ISDN", "V42B"},
+	} {
+		if got := p.modemFlags(field); !slices.Equal(got, want) {
+			t.Errorf("%q: %v, want %v", field, got, want)
+		}
 	}
 }
 
-func TestParseAdvancedFlags(t *testing.T) {
-	p := New(false)
-
-	tests := []struct {
-		name         string
-		flagsStr     string
-		wantAllLen   int
-		wantModemLen int
-		wantProtoLen int
-	}{
-		{
-			name:         "empty flags",
-			flagsStr:     "",
-			wantAllLen:   0,
-			wantModemLen: 0,
-			wantProtoLen: 0,
-		},
-		{
-			name:         "modem flags only",
-			flagsStr:     "V32B,V34,HST",
-			wantAllLen:   3,
-			wantModemLen: 3,
-			wantProtoLen: 0,
-		},
-		{
-			name:         "internet protocols",
-			flagsStr:     "IBN:24554,ITN:23",
-			wantAllLen:   2,
-			wantModemLen: 0,
-			wantProtoLen: 2,
-		},
-		{
-			name:         "mixed flags",
-			flagsStr:     "V34,IBN:24554,HST,CM",
-			wantAllLen:   4,
-			wantModemLen: 2, // V34, HST
-			wantProtoLen: 1, // IBN
-		},
+// lineNode reads one line as a list has it: in this zone and net, and in a
+// region if that is not 0, under a header of this date.
+func lineNode(t *testing.T, zone, net, region int, date time.Time, line string) (database.Node, error) {
+	t.Helper()
+	list := ";A Test Nodelist for " + date.Format("Monday, 2 January 2006") + fmt.Sprintf(" -- Day number %03d : 00001\n", date.YearDay())
+	if region != 0 {
+		list += fmt.Sprintf("Region,%d,Region,Place,Sysop,-Unpublished-,300\nHost,%d,Net,Place,Sysop,-Unpublished-,300\n", region, net)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			allFlags, internetProtos, _, _, _, modemFlags := p.parseAdvancedFlags(tt.flagsStr)
-
-			if len(allFlags) != tt.wantAllLen {
-				t.Errorf("allFlags length = %d, want %d (flags: %v)", len(allFlags), tt.wantAllLen, allFlags)
-			}
-			if len(modemFlags) != tt.wantModemLen {
-				t.Errorf("modemFlags length = %d, want %d (flags: %v)", len(modemFlags), tt.wantModemLen, modemFlags)
-			}
-			if len(internetProtos) != tt.wantProtoLen {
-				t.Errorf("internetProtocols length = %d, want %d (protos: %v)", len(internetProtos), tt.wantProtoLen, internetProtos)
-			}
-		})
+	reader := nodelist.NewReader(strings.NewReader(list+line+"\n"), zone, net, nodelist.ReaderOptions{})
+	var last nodelist.Entry
+	for reader.Next() {
+		last = reader.Entry()
 	}
+	if err := reader.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return New(false).nodeOf(last, reader.Header()), last.Err
 }
 
 func TestParseLine(t *testing.T) {
@@ -1481,11 +1041,7 @@ func TestParseLine(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := New(false)
-			p.Context.CurrentZone = tt.initZone
-			p.Context.CurrentNet = tt.initNet
-
-			node, err := p.parseLine(tt.line, time.Now(), 1, "test.txt")
+			node, err := lineNode(t, tt.initZone, tt.initNet, 0, time.Now().UTC(), tt.line)
 
 			if tt.wantError {
 				if err == nil {
@@ -1529,12 +1085,8 @@ func TestParseLine(t *testing.T) {
 
 func TestParseLineDetailedFields(t *testing.T) {
 	t.Run("all fields parsed correctly", func(t *testing.T) {
-		p := New(false)
-		p.Context.CurrentZone = 1
-		p.Context.CurrentNet = 5001
-
 		line := ",100,My_BBS_System,New_York_NY,John_Doe,1-212-555-1234,9600,CM,V34,HST"
-		node, err := p.parseLine(line, time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC), 15, "nodelist.015")
+		node, err := lineNode(t, 1, 5001, 0, time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC), line)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1563,12 +1115,8 @@ func TestParseLineDetailedFields(t *testing.T) {
 	})
 
 	t.Run("modem flags parsed", func(t *testing.T) {
-		p := New(false)
-		p.Context.CurrentZone = 1
-		p.Context.CurrentNet = 5001
-
 		line := ",100,BBS,City,Op,Phone,9600,CM,V34,HST,V32B"
-		node, err := p.parseLine(line, time.Now(), 1, "test.txt")
+		node, err := lineNode(t, 1, 5001, 0, time.Now().UTC(), line)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1593,12 +1141,8 @@ func TestParseLineDetailedFields(t *testing.T) {
 	// mail is not processed automatically), listed beside CM, MO and LO. It
 	// says nothing about the modem, and MNP is a different flag.
 	t.Run("MN is not a modem flag", func(t *testing.T) {
-		p := New(false)
-		p.Context.CurrentZone = 1
-		p.Context.CurrentNet = 5001
-
 		line := ",100,BBS,City,Op,Phone,9600,CM,MN,V34,MNP"
-		node, err := p.parseLine(line, time.Now(), 1, "test.txt")
+		node, err := lineNode(t, 1, 5001, 0, time.Now().UTC(), line)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1617,12 +1161,8 @@ func TestParseLineDetailedFields(t *testing.T) {
 	})
 
 	t.Run("internet config parsed for IBN", func(t *testing.T) {
-		p := New(false)
-		p.Context.CurrentZone = 1
-		p.Context.CurrentNet = 5001
-
 		line := ",100,BBS,City,Op,Phone,9600,CM,IBN:bbs.example.com:24555"
-		node, err := p.parseLine(line, time.Now(), 1, "test.txt")
+		node, err := lineNode(t, 1, 5001, 0, time.Now().UTC(), line)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1645,12 +1185,8 @@ func TestParseLineDetailedFields(t *testing.T) {
 	})
 
 	t.Run("HasInet true for info flags only", func(t *testing.T) {
-		p := New(false)
-		p.Context.CurrentZone = 1
-		p.Context.CurrentNet = 5001
-
 		line := ",100,BBS,City,Op,Phone,9600,CM,INO4"
-		node, err := p.parseLine(line, time.Now(), 1, "test.txt")
+		node, err := lineNode(t, 1, 5001, 0, time.Now().UTC(), line)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1661,12 +1197,8 @@ func TestParseLineDetailedFields(t *testing.T) {
 	})
 
 	t.Run("HasInet true for email flags only", func(t *testing.T) {
-		p := New(false)
-		p.Context.CurrentZone = 1
-		p.Context.CurrentNet = 5001
-
 		line := ",100,BBS,City,Op,Phone,9600,CM,IEM:sysop@example.com"
-		node, err := p.parseLine(line, time.Now(), 1, "test.txt")
+		node, err := lineNode(t, 1, 5001, 0, time.Now().UTC(), line)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1677,14 +1209,9 @@ func TestParseLineDetailedFields(t *testing.T) {
 	})
 
 	t.Run("region context preserved", func(t *testing.T) {
-		p := New(false)
-		p.Context.CurrentZone = 1
-		p.Context.CurrentNet = 5001
-		region := 17
-		p.Context.CurrentRegion = &region
-
+		const region = 17
 		line := ",100,BBS,City,Op,Phone,9600,CM"
-		node, err := p.parseLine(line, time.Now(), 1, "test.txt")
+		node, err := lineNode(t, 1, 5001, region, time.Now().UTC(), line)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1697,12 +1224,8 @@ func TestParseLineDetailedFields(t *testing.T) {
 	})
 
 	t.Run("conflict fields initialized", func(t *testing.T) {
-		p := New(false)
-		p.Context.CurrentZone = 1
-		p.Context.CurrentNet = 5001
-
 		line := ",100,BBS,City,Op,Phone,9600,CM"
-		node, err := p.parseLine(line, time.Now(), 1, "test.txt")
+		node, err := lineNode(t, 1, 5001, 0, time.Now().UTC(), line)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

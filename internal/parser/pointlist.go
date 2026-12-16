@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nodelistdb/internal/database"
+	"github.com/xx25/go-nodelist"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/transform"
@@ -284,7 +285,7 @@ func (pp *PointlistParser) resolveDate(filePath string, lines []string, result *
 			}
 		}
 		if headerDate.IsZero() {
-			if date, _, err := pp.helper.extractDateFromLine(trimmed); err == nil {
+			if date, _, ok := nodelist.HeaderDate(trimmed, yearlessHeaderYear); ok {
 				headerDate = date
 			}
 		}
@@ -475,7 +476,7 @@ func (p *Parser) parsePointFields(fields []string) (*database.Point, error) {
 	// Reuse the nodelist flag machinery: points carry real connectivity
 	// flags (CM, MO, XA, IBN:host, INA:host, ...)
 	flags, internetConfig := p.parseFlagsWithConfig(flagsStr)
-	_, _, _, _, _, modemFlags := p.parseAdvancedFlags(flagsStr)
+	modemFlags := p.modemFlags(flagsStr)
 
 	point := &database.Point{
 		PointNum:       pointNum,

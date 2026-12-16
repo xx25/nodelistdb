@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/nodelistdb/internal/database"
+
+	"github.com/xx25/go-nodelist"
 )
 
 // createTestNodelistData creates a sample nodelist content for benchmarking
@@ -253,8 +255,6 @@ func BenchmarkFlagParsing(b *testing.B) {
 
 // BenchmarkDateExtraction benchmarks date parsing performance
 func BenchmarkDateExtraction(b *testing.B) {
-	parser := New(false)
-
 	testHeaders := []string{
 		";A FidoNet Nodelist for Friday, January 15, 2024 -- Day number 15 : 12345",
 		";S FidoNet Nodelist for Saturday, March 02, 2024 -- Day 62",
@@ -267,11 +267,8 @@ func BenchmarkDateExtraction(b *testing.B) {
 			b.ReportAllocs()
 
 			for j := 0; j < b.N; j++ {
-				date, dayNum, err := parser.extractDateFromLine(header)
-				if err != nil {
-					b.Fatal(err)
-				}
-				if date.IsZero() || dayNum == 0 {
+				date, dayNum, ok := nodelist.HeaderDate(header, yearlessHeaderYear)
+				if !ok || date.IsZero() || dayNum == 0 {
 					b.Fatal("expected valid date and day number")
 				}
 			}

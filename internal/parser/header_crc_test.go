@@ -7,39 +7,6 @@ import (
 	"time"
 )
 
-func TestHeaderCRC(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		line  string
-		first bool
-		want  uint16
-		ok    bool
-	}{
-		{"the FTS-5000 header", ";A FidoNet Nodelist for Friday, October 3, 1986 -- Day number 276 : 20179", true, 20179, true},
-		{"no space round the colon", ";A Nodelist for Friday, January 2, 2026 -- Day number 002:00007", true, 7, true},
-		{"free text with colons of its own", ";A Net 999: Nodelist for 2026 -- Day number 002 : 65535", true, 65535, true},
-		{"a number too large for a CRC", ";A Nodelist -- Day number 002 : 65536", true, 0, false},
-		{"nothing after the colon", ";A Nodelist -- Day number 002 :", true, 0, false},
-		{"not a number after the colon", ";A Nodelist for Friday: the first", true, 0, false},
-		{"no colon at all", ";A Nodelist for Friday", true, 0, false},
-		{"hexadecimal is not read", ";A Nodelist -- Day number 002 : 4ED3", true, 0, false},
-
-		{"a later comment's colon is not a CRC", ";S Mail hour is 02:30", false, 0, false},
-		{"the same line as the first one is", ";S Mail hour is 02:30", true, 30, true},
-
-		{"spelled out with a dash", ";S This list has CRC-20179 today", false, 20179, true},
-		{"spelled out without", ";S CRC20179", false, 20179, true},
-		{"spelled out, on the first line too", ";A Nodelist for Friday CRC-00042", true, 42, true},
-		{"the word alone", ";S CRC errors are reported to the coordinator", false, 0, false},
-		{"hexadecimal after the word", ";S CRC-4ED3", false, 0, false},
-	} {
-		got, ok := headerCRC(tc.line, tc.first)
-		if got != tc.want || ok != tc.ok {
-			t.Errorf("%s: headerCRC(%q, %v) = %d, %v; want %d, %v", tc.name, tc.line, tc.first, got, ok, tc.want, tc.ok)
-		}
-	}
-}
-
 // The header's number reaches the parse result, a colon further down does
 // not replace it, and the line it stands on still gives the list its date.
 // The file is named for another day than its header states, so a parser

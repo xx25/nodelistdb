@@ -14,7 +14,7 @@ func parseFlagsForTest(t *testing.T, field string) (flags, modem []string, confi
 	t.Helper()
 	p := New(false)
 	flags, raw := p.parseFlagsWithConfig(field)
-	_, _, _, _, _, modem = p.parseAdvancedFlags(field)
+	modem = p.modemFlags(field)
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &config); err != nil {
 			t.Fatalf("%s: %v in %s", field, err, raw)
@@ -478,6 +478,14 @@ func TestTheUserFlagMarkerJoinedToAFlag(t *testing.T) {
 	}
 }
 
+// takeMarkerOff reports whether the parser takes a marker off a token, and
+// what is left.
+func takeMarkerOff(p *Parser, token string) (string, bool) {
+	flags := p.flagsOf(token)
+	last := flags[len(flags)-1]
+	return last.Text, last.Text != last.Written
+}
+
 // Which tokens the marker is taken off depends on which flags are known,
 // and what is known is a table kept for other purposes too. The decisions
 // are written out here, so that a change to the table that changes what
@@ -499,7 +507,7 @@ func TestWhichJoinedMarkersAreSplit(t *testing.T) {
 		// the rest of the table
 		"UCM": "CM", "UMO": "MO", "UXA": "XA", "UCM:": "CM:",
 	} {
-		if got, ok := p.joinedUserFlag(token); !ok || got != flag {
+		if got, ok := takeMarkerOff(p, token); !ok || got != flag {
 			t.Errorf("%s: %q, %v; want it split into U and %s", token, got, ok, flag)
 		}
 	}
@@ -510,12 +518,14 @@ func TestWhichJoinedMarkersAreSplit(t *testing.T) {
 		"U", "UU", "UT", "UX", "UT:5", "UU:x", "U:NEC",
 		// an online-time flag behind the marker is left alone: UTUG and UTDN have that form too
 		"UTis", "UTUG", "UTDN",
+		// known to the shared registry and not told to this parser
+		"UTELNET", "UVMD", "UGUUCP", "U#17",
 		// and so are TEL and TCP written as hours of the day
 		"UTCp", "UTel",
 		// only the capital U is the marker
 		"uNEC", "NEC", "XUNEC",
 	} {
-		if got, ok := p.joinedUserFlag(token); ok {
+		if got, ok := takeMarkerOff(p, token); ok {
 			t.Errorf("%s: split into U and %s; want it kept whole", token, got)
 		}
 	}

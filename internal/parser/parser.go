@@ -1,19 +1,17 @@
 package parser
 
 import (
-	"bufio"
 	"compress/gzip"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nodelistdb/internal/database"
 	"github.com/nodelistdb/internal/flags"
+	"github.com/xx25/go-nodelist"
 )
 
 // NodelistFormat represents different historical nodelist formats
@@ -42,13 +40,6 @@ type ParseResult struct {
 // is the most authoritative source for its own points.
 const NodelistPointSource = "nodelist"
 
-// Context tracks the current parsing context (zone, net, region)
-type Context struct {
-	CurrentZone   int
-	CurrentNet    int
-	CurrentRegion *int
-}
-
 // Parser handles FTN nodelist file parsing with all advanced features
 type Parser struct {
 	// Configuration
@@ -64,13 +55,6 @@ type Parser struct {
 	DetectedFormat NodelistFormat
 	ModernFlagMap  map[string]flags.ParserFlagInfo
 
-	// Header parsing patterns
-	HeaderPattern *regexp.Regexp
-	LinePattern   *regexp.Regexp
-
-	// Context tracking
-	Context Context
-
 	// Reusable maps to reduce allocations (performance optimization)
 	nodeTracker map[string][]int // key: "zone:net/node", value: slice of indices
 }
@@ -78,19 +62,11 @@ type Parser struct {
 // New creates a new parser instance with default configuration.
 func New(verbose bool) *Parser {
 	return &Parser{
-		verbose: verbose,
-		Context: Context{
-			CurrentZone: 1, // Default to Zone 1
-			CurrentNet:  1,
-		},
-		HeaderPattern: regexp.MustCompile(`^;[AST]\s+(.+)$`),
-		LinePattern:   regexp.MustCompile(`^([^,]*),([^,]+),(.+)$`),
+		verbose:       verbose,
 		ModernFlagMap: flags.GetParserFlagMap(),
 
 		// Initialize reusable maps with reasonable starting capacity
 		nodeTracker: make(map[string][]int, 1000),
-
-		// Pre-compile commonly used regex patterns
 	}
 }
 
@@ -171,15 +147,6 @@ func (p *Parser) ParseFileWithCRC(filePath string) (*ParseResult, error) {
 	// Clear reusable maps at start of parsing to reuse capacity
 	p.clearReusableMaps()
 
-	// Reset context to defaults for clean parsing state between files
-	// This prevents state leakage where zone/net/region from a previous file
-	// could affect parsing of subsequent files
-	p.Context = Context{
-		CurrentZone: 1,
-		CurrentNet:  1,
-		// CurrentRegion intentionally nil
-	}
-
 	if p.verbose {
 		fmt.Printf("Parsing file: %s\n", filepath.Base(filePath))
 	}
@@ -187,12 +154,12 @@ func (p *Parser) ParseFileWithCRC(filePath string) (*ParseResult, error) {
 	// Estimate node count for slice pre-allocation
 	estimatedNodes := p.estimateNodeCount(filePath)
 
-	// Extract year from path to determine default zone
-	year := p.extractYearFromPath(filePath)
-	if year >= 1987 {
-		// For 1987+ nodelists, default to zone 2 if no explicit zone is found
-		p.Context.CurrentZone = 2
-		p.Context.CurrentNet = 2
+	// The zone and net of entries before the first Zone line: the lists of
+	// 1986 are zone 1's, and a later list without a Zone line is a part of
+	// zone 2's.
+	zone := 1
+	if year := p.extractYearFromPath(filePath); year >= 1987 {
+		zone = 2
 		if p.verbose {
 			fmt.Printf("  Year %d detected: defaulting to Zone 2 for nodelists without explicit zone declaration\n", year)
 		}
@@ -206,7 +173,7 @@ func (p *Parser) ParseFileWithCRC(filePath string) (*ParseResult, error) {
 	defer closeFunc()
 
 	// Parse the file content
-	nodes, points, nodelistDate, dayNumber, fileCRC, err := p.parseFileContent(reader, filePath, estimatedNodes)
+	nodes, points, nodelistDate, dayNumber, fileCRC, err := p.parseFileContent(reader, filePath, zone, estimatedNodes)
 	if err != nil {
 		return nil, err
 	}
@@ -289,45 +256,14 @@ func (p *Parser) openFileReader(filePath string) (io.Reader, func(), error) {
 	return reader, closeFunc, nil
 }
 
-// headerCRC reads the CRC a nodelist declares about itself in a header
-// comment line.
-//
-// FTS-5000 puts it on the first line of the file, as the decimal number
-// after the last colon (";A FidoNet Nodelist for Friday, October 3, 1986 --
-// Day number 276 : 20179"), and keepers add text of their own before it, so
-// the number is found from the right. Only the first line is read that way:
-// later comments have colons of their own.
-// A comment that spells it out as "CRC-20179" or "CRC20179" is read wherever
-// it stands. The value is reported, not checked against the file.
-func headerCRC(line string, first bool) (uint16, bool) {
-	if first {
-		if colon := strings.LastIndexByte(line, ':'); colon >= 0 {
-			if n, err := strconv.ParseUint(strings.TrimSpace(line[colon+1:]), 10, 16); err == nil {
-				return uint16(n), true
-			}
-		}
-	}
-	if i := strings.Index(line, "CRC"); i >= 0 {
-		digits, _, _ := strings.Cut(strings.TrimPrefix(line[i+3:], "-"), " ")
-		if n, err := strconv.ParseUint(digits, 10, 16); err == nil {
-			return uint16(n), true
-		}
-	}
-	return 0, false
-}
-
-// parseFileContent reads and parses the content of a nodelist file.
-func (p *Parser) parseFileContent(reader io.Reader, filePath string, estimatedNodes int) ([]database.Node, []database.Point, time.Time, int, uint16, error) {
+// parseFileContent reads a nodelist and turns its entries into nodes. The
+// form of the file, its header and the zone, region and net an entry stands
+// in are the shared reader's business; what is stored of an entry is ours.
+func (p *Parser) parseFileContent(reader io.Reader, filePath string, zone, estimatedNodes int) ([]database.Node, []database.Point, time.Time, int, uint16, error) {
 	// Pre-allocate nodes slice with estimated capacity for better performance
 	nodes := make([]database.Node, 0, estimatedNodes)
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024) // Allow lines up to 1 MiB
-	lineNum := 0
-	var nodelistDate time.Time
-	var dayNumber int
-	var fileCRC uint16
-	var firstNodeLine string
-	headerParsed := false
+	list := nodelist.NewReader(reader, zone, zone, nodelist.ReaderOptions{Year: yearlessHeaderYear})
+	dated, first := false, true
 
 	// Inline point collection (CollectPoints): a "Point," line belongs to the
 	// node line immediately preceding it (FTS-5000 keyword vocabulary).
@@ -343,50 +279,20 @@ func (p *Parser) parseFileContent(reader io.Reader, filePath string, estimatedNo
 		conflictGroups  int
 	}{}
 
-	for scanner.Scan() {
-		lineNum++
-		rawLine := scanner.Text()
-		line := strings.TrimSpace(rawLine)
+	for list.Next() {
+		entry := list.Entry()
+		line := strings.TrimSpace(entry.Raw)
 
-		// Check for EOF markers (^Z, Ctrl+Z)
-		if strings.Contains(rawLine, "\x1a") || strings.Contains(rawLine, "\u001a") {
-			break
+		if header := list.Header(); p.verbose && !dated && !header.Date.IsZero() {
+			dated = true
+			fmt.Printf("  Header parsing successful: %s (Day %d, CRC %d)\n",
+				header.Date.Format("2006-01-02"), header.Day, header.CRC)
 		}
 
-		// Skip empty lines
-		if line == "" {
-			continue
-		}
-
-		// Parse header comments
-		if strings.HasPrefix(line, ";A") || strings.HasPrefix(line, ";S") {
-			if crc, ok := headerCRC(line, lineNum == 1); ok {
-				fileCRC = crc
-			}
-			if !headerParsed {
-				date, dayNum, err := p.extractDateFromLine(line)
-				if err == nil {
-					nodelistDate = date
-					dayNumber = dayNum
-					headerParsed = true
-					if p.verbose {
-						fmt.Printf("  Header parsing successful: %s (Day %d, CRC %d)\n",
-							nodelistDate.Format("2006-01-02"), dayNumber, fileCRC)
-					}
-				}
-			}
-			continue
-		}
-
-		// Skip other comment lines
-		if strings.HasPrefix(line, ";") {
-			continue
-		}
-
-		// Detect format on first node line
-		if firstNodeLine == "" && !strings.HasPrefix(line, ";") {
-			firstNodeLine = line
-			p.DetectedFormat = detectFormat(line, firstNodeLine)
+		// Detect format on the first data line
+		if first {
+			first = false
+			p.DetectedFormat = detectFormat(line, line)
 			if p.verbose {
 				fmt.Printf("Detected format: %v\n", p.DetectedFormat)
 			}
@@ -397,14 +303,14 @@ func (p *Parser) parseFileContent(reader io.Reader, filePath string, estimatedNo
 			if fields := strings.Split(line, ","); strings.EqualFold(strings.TrimSpace(fields[0]), "Point") {
 				if len(nodes) == 0 {
 					if p.verbose {
-						fmt.Printf("Warning: Point line %d in %s before any node line, skipped\n", lineNum, filepath.Base(filePath))
+						fmt.Printf("Warning: Point line %d in %s before any node line, skipped\n", entry.Line, filepath.Base(filePath))
 					}
 					continue
 				}
 				point, perr := p.parsePointFields(fields)
 				if perr != nil {
 					if p.verbose {
-						fmt.Printf("Warning: Failed to parse point line %d in %s: %v\n", lineNum, filepath.Base(filePath), perr)
+						fmt.Printf("Warning: Failed to parse point line %d in %s: %v\n", entry.Line, filepath.Base(filePath), perr)
 					}
 					continue
 				}
@@ -412,7 +318,7 @@ func (p *Parser) parseFileContent(reader io.Reader, filePath string, estimatedNo
 				point.Zone = boss.Zone
 				point.Net = boss.Net
 				point.Node = boss.Node
-				point.RawLine = rawLine
+				point.RawLine = entry.Raw
 				key := fmt.Sprintf("%d:%d/%d.%d", point.Zone, point.Net, point.Node, point.PointNum)
 				if existing, ok := pointDupTracker[key]; ok {
 					point.ConflictSequence = len(existing)
@@ -429,26 +335,24 @@ func (p *Parser) parseFileContent(reader io.Reader, filePath string, estimatedNo
 			}
 		}
 
-		// Parse node line
-		node, err := p.parseLine(line, nodelistDate, dayNumber, filePath)
-		if err != nil {
+		if entry.Err != nil {
 			if p.verbose {
-				fmt.Printf("Warning: Failed to parse line %d in %s: %v\n", lineNum, filepath.Base(filePath), err)
+				fmt.Printf("Warning: Failed to parse line %d in %s: %v\n", entry.Line, filepath.Base(filePath), entry.Err)
 			}
 			continue // Skip malformed lines
 		}
 
-		if node != nil {
-			p.trackDuplicates(node, &nodes, &duplicateStats, lineNum, filePath)
-			nodes = append(nodes, *node)
-		}
+		node := p.nodeOf(entry, list.Header())
+		p.trackDuplicates(&node, &nodes, &duplicateStats, entry.Line, filePath)
+		nodes = append(nodes, node)
 	}
 
-	if err := scanner.Err(); err != nil {
+	if err := list.Err(); err != nil {
 		return nil, nil, time.Time{}, 0, 0, NewFileError(filePath, "read", "error reading file", err)
 	}
 
-	return nodes, points, nodelistDate, dayNumber, fileCRC, nil
+	header := list.Header()
+	return nodes, points, header.Date, header.Day, header.CRC, nil
 }
 
 // trackDuplicates checks for and tracks duplicate node entries within a file.

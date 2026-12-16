@@ -242,7 +242,7 @@ func (p *MultiProcessor) worker(ctx context.Context, jobs <-chan Job, results ch
 	defer wg.Done()
 
 	// Create a dedicated parser instance for this worker to avoid race conditions.
-	// The Parser struct has mutable state (Context, nodeTracker, DetectedFormat)
+	// The Parser struct has mutable state (nodeTracker, DetectedFormat)
 	// that would be corrupted if shared across concurrent goroutines.
 	workerParser := parser.New(p.verbose)
 	workerParser.SetDomain(p.effectiveDomain())

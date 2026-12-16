@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/nodelistdb/internal/database"
-	flagtable "github.com/nodelistdb/internal/flags"
+	"github.com/xx25/go-nodelist"
 )
 
 // defaultPorts contains the standard port numbers for FidoNet internet protocols
@@ -30,12 +30,12 @@ func (p *Parser) parseFlagsWithConfig(flagsStr string) ([]string, []byte) {
 	}
 
 	// Parse comma-separated flags
-	for _, part := range p.flagTokens(flagsStr) {
+	for _, flag := range p.flagsOf(flagsStr) {
 		// Handle flags with parameters (e.g., INA:hostname, U:time)
-		if colonIndex := strings.Index(part, ":"); colonIndex > 0 {
-			p.parseFlagWithValue(part, colonIndex, &flags, protocols, defaults, emailProtocols)
+		if flag.HasColon {
+			p.parseFlagWithValue(flag, &flags, protocols, defaults, emailProtocols)
 		} else {
-			p.parseFlagWithoutValue(part, &flags, protocols, emailProtocols, &infoFlags)
+			p.parseFlagWithoutValue(flag, &flags, protocols, emailProtocols, &infoFlags)
 		}
 	}
 
@@ -47,71 +47,18 @@ func (p *Parser) parseFlagsWithConfig(flagsStr string) ([]string, []byte) {
 	return flags, internetConfig
 }
 
-// flagTokens splits the flags field at its commas, and undoes one habit of
-// older lists: the U that marks the start of the user flags written onto the
-// first of them with no comma between ("UNEC", "UVFC", "UIBN:host"). FTS-5001
-// section 6.1 deprecates that form and tells a reader to strip the U before
-// looking at the flag.
-//
-// It is taken off only when what is left is a flag this parser knows.
-// Anything else that begins with U ("UUCP", "UFAX") stays whole: a flag in
-// its own right, or one not known here either way. The marker is given back
-// as a U of its own, unless the line has had one already.
-func (p *Parser) flagTokens(flagsStr string) []string {
-	parts := strings.Split(flagsStr, ",")
-	tokens := make([]string, 0, len(parts)+1)
-	// A line may have both: "UNEC,U,VFC". Its own U, wherever it stands,
-	// is the only one it gets.
-	marked := false
-	for _, part := range parts {
-		if strings.EqualFold(strings.TrimSpace(part), "U") {
-			marked = true
-			break
-		}
-	}
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		if flag, joined := p.joinedUserFlag(part); joined {
-			if !marked {
-				tokens = append(tokens, "U")
-				marked = true
-			}
-			part = flag
-		}
-		tokens = append(tokens, part)
-	}
-	return tokens
+// flagsOf splits the flags field into its flags. A user-flag marker joined
+// to a flag ("UNEC") is taken off it if it is one this parser knows:
+// ModernFlagMap is that list, and not the shared registry, because a name
+// added there would change what is stored from that day on.
+func (p *Parser) flagsOf(field string) []nodelist.Flag {
+	return nodelist.ParseFlags(field, nodelist.FlagOptions{Joined: p.knowsFlag})
 }
 
-// joinedUserFlag reports whether a token is the user-flag marker written
-// onto a known flag, and returns that flag as written, value and all.
-func (p *Parser) joinedUserFlag(token string) (string, bool) {
-	if token == "" || token[0] != 'U' {
-		return "", false
-	}
-	flag := token[1:]
-	name, _, _ := strings.Cut(flag, ":")
-	if len(name) < 2 {
-		// nothing after the U, a value alone, or one of the table's two
-		// one-letter entries
-		return "", false
-	}
-	if name == flag && name != strings.ToUpper(name) {
-		// "UTel" and "UTCp": with a small letter and no value, what follows
-		// the U is hours of the day and not TEL or TCP, and a marker joined
-		// to an online-time flag is left alone.
-		if _, online := flagtable.GetTFlagInfo(name); online {
-			return "", false
-		}
-	}
-	name = strings.ToUpper(name)
-	if _, known := p.ModernFlagMap[name]; !known && olderNames[name] == "" {
-		return "", false
-	}
-	return flag, true
+// knowsFlag reports whether a name, in capitals, is a flag to this parser.
+func (p *Parser) knowsFlag(name string) bool {
+	_, known := p.ModernFlagMap[name]
+	return known || olderNames[name] != ""
 }
 
 // olderNames are the names FTS-5001's first revision told nodelist keepers
@@ -124,17 +71,16 @@ var olderNames = map[string]string{
 
 // parseFlagWithValue handles flags that have a value after a colon (e.g., INA:hostname).
 func (p *Parser) parseFlagWithValue(
-	part string,
-	colonIndex int,
+	flag nodelist.Flag,
 	flags *[]string,
 	protocols map[string][]database.InternetProtocolDetail,
 	defaults database.DefaultAddresses,
 	emailProtocols map[string][]database.EmailProtocolDetail,
 ) {
-	// Flag names are matched in any letter case: nodelists write "ibn:24555"
-	// and "ina:host" too. A flag that is not recognised is kept as written.
-	flagName := strings.ToUpper(strings.TrimSpace(part[:colonIndex]))
-	flagValue := strings.TrimSpace(part[colonIndex+1:])
+	// The name is in capitals whatever the line writes: nodelists have
+	// "ibn:24555" and "ina:host" too. A flag that is not recognised is kept
+	// as written.
+	flagName, flagValue := flag.Name, flag.Value
 
 	switch flagName {
 	// Connection protocols
@@ -179,34 +125,24 @@ func (p *Parser) parseFlagWithValue(
 	case "BND", "TEL", "TCP":
 		p.addProtocolDetail(olderNames[flagName], flagValue, protocols)
 
-	// User flags with values (U:time, T:zone)
-	case "U", "T", "Tyz":
-		*flags = append(*flags, part)
-
 	default:
-		// Unknown flag with parameter - store as-is
-		*flags = append(*flags, part)
+		// Not an Internet flag: a user flag with a value, or unknown
+		*flags = append(*flags, flag.Text)
 	}
 }
 
 // parseFlagWithoutValue handles flags without values (e.g., IBN, CM, MO).
 func (p *Parser) parseFlagWithoutValue(
-	part string,
+	flag nodelist.Flag,
 	flags *[]string,
 	protocols map[string][]database.InternetProtocolDetail,
 	emailProtocols map[string][]database.EmailProtocolDetail,
 	infoFlags *[]string,
 ) {
-	// Flag names are matched in any letter case, and recorded under their
-	// upper-case name; a flag that is not recognised is kept as written.
-	// The one exception is a well-formed online-time flag: there the case of
-	// each letter is the half hour, so "Tel" is 04:30 to 11:30 and not TEL.
-	name := strings.ToUpper(part)
-	if name != part {
-		if _, online := flagtable.GetTFlagInfo(part); online {
-			name = part
-		}
-	}
+	// Recorded under the name in capitals. An online-time flag keeps its
+	// letters, each one's case being the half hour, and so matches nothing
+	// here: "Tel" is 04:30 to 11:30 and not TEL.
+	name := flag.Name
 
 	switch name {
 	// Connection protocol flags without values
@@ -246,7 +182,7 @@ func (p *Parser) parseFlagWithoutValue(
 
 	default:
 		// Regular flag
-		*flags = append(*flags, part)
+		*flags = append(*flags, flag.Text)
 	}
 }
 
@@ -431,61 +367,18 @@ func (p *Parser) buildInternetConfig(
 	return nil
 }
 
-// parseAdvancedFlags parses flags with full categorization for backward compatibility.
-// This function is primarily kept for extracting modem flags.
-func (p *Parser) parseAdvancedFlags(flagsStr string) ([]string, []string, []string, []int, []string, []string) {
-	var allFlags []string
-	var internetProtocols []string
-	var internetHostnames []string
-	var internetPorts []int
-	var internetEmails []string
-	var modemFlags []string
-
-	if flagsStr == "" {
-		return allFlags, internetProtocols, internetHostnames, internetPorts, internetEmails, modemFlags
-	}
-
-	// Parse comma-separated flags
-	for _, part := range p.flagTokens(flagsStr) {
-		// Categorize flag. The table is spelled in upper case; nodelists,
-		// like the specification itself, also write "V32b" and "V42b".
-		// flags[] keeps the token as the line wrote it. modem_flags is
-		// the classification, read by searches, statistics and history,
-		// and gets the flag under its one name: "V32B" however written.
-		flagKey := strings.ToUpper(strings.Split(part, ":")[0])
-		if info, exists := p.ModernFlagMap[flagKey]; exists {
-			switch info.Category {
-			case "modem":
-				modemFlags = append(modemFlags, strings.ToUpper(part))
-			case "internet":
-				// Handle internet flags with values
-				if colonIndex := strings.Index(part, ":"); colonIndex > 0 && info.HasValue {
-					flagName := part[:colonIndex]
-					value := part[colonIndex+1:]
-					internetProtocols = append(internetProtocols, flagName)
-
-					// Parse address/port
-					if strings.Contains(value, ".") || strings.Contains(value, ":") {
-						internetHostnames = append(internetHostnames, value)
-					} else if port, err := strconv.Atoi(value); err == nil {
-						internetPorts = append(internetPorts, port)
-					}
-
-					// Handle email addresses
-					if flagName == "IEM" || flagName == "IMI" || flagName == "ITX" {
-						internetEmails = append(internetEmails, value)
-					}
-				} else {
-					internetProtocols = append(internetProtocols, part)
-				}
-			}
+// modemFlags returns the modem flags of the flags field, each under its one
+// name: "V32B" for "V32b" too. The field stored as flags keeps the token as
+// the line wrote it; this is the classification, read by searches,
+// statistics and history.
+func (p *Parser) modemFlags(field string) []string {
+	var modem []string
+	for _, flag := range p.flagsOf(field) {
+		if p.ModernFlagMap[flag.Name].Category == "modem" {
+			modem = append(modem, strings.ToUpper(flag.Text))
 		}
-
-		// Always add to all flags
-		allFlags = append(allFlags, part)
 	}
-
-	return allFlags, internetProtocols, internetHostnames, internetPorts, internetEmails, modemFlags
+	return modem
 }
 
 // hasFlagNamed reports whether the flags hold the named flag, alone or with
@@ -504,16 +397,6 @@ func (p *Parser) hasFlagNamed(flags []string, name string) bool {
 			head = head[1:]
 		}
 		if strings.EqualFold(head, name) {
-			return true
-		}
-	}
-	return false
-}
-
-// hasFlag checks if a specific flag exists in the flags slice (case-insensitive).
-func (p *Parser) hasFlag(flags []string, flag string) bool {
-	for _, f := range flags {
-		if strings.EqualFold(f, flag) {
 			return true
 		}
 	}
