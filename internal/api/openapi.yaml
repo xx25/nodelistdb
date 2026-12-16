@@ -1336,7 +1336,7 @@ paths:
       parameters:
         - name: category
           in: query
-          description: Only flags of this category (modem, internet, capability, filerequest, schedule, user)
+          description: Only flags of this category (modem, internet, capability, filerequest, gateway, schedule, user)
           schema:
             type: string
         - name: flag

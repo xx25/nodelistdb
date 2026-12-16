@@ -18,6 +18,7 @@ require (
 	github.com/xx25/go-binkp v0.1.0
 	github.com/xx25/go-emsi v0.1.0
 	github.com/xx25/go-modem v0.1.0
+	github.com/xx25/go-nodelist v0.1.0
 	github.com/xx25/go-serial/v2 v2.0.0
 	github.com/xx25/go-vmp v0.1.0
 	github.com/xx25/go-zmodem v0.1.0
