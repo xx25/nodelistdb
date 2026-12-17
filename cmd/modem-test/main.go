@@ -516,6 +516,7 @@ func main() {
 		DialPrefix:       cfg.Modem.DialPrefix,
 		HangupMethod:     cfg.Modem.HangupMethod,
 		Debug:            cfg.Logging.Debug,
+		WireTrace:        cfg.Logging.ShowHex,
 		DebugWriter:      log.GetOutput(),
 		DialTimeout:      cfg.Modem.DialTimeout.Duration(),
 		CarrierTimeout:   cfg.Modem.CarrierTimeout.Duration(),

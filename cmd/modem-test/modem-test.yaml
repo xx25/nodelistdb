@@ -123,7 +123,8 @@ logging:
   debug: true
   timestamps: true
   show_rs232: true   # Show DCD/DSR/CTS/RI status changes
-  show_hex: false    # Show hex dump of TX/RX data (very verbose)
+  show_hex: false    # Hex dump of every byte to and from the modem: shows banners
+                     # sent before EMSI (very verbose)
 
 # PostgreSQL results storage (optional)
 # postgres_results:

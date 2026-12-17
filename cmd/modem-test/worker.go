@@ -115,6 +115,7 @@ func newModemWorker(
 		DialPrefix:       config.DialPrefix,
 		HangupMethod:     config.HangupMethod,
 		Debug:            logConfig.Debug,
+		WireTrace:        logConfig.ShowHex,
 		DebugWriter:      logOutput,
 		Name:             name,
 		DialTimeout:      config.DialTimeout.Duration(),
