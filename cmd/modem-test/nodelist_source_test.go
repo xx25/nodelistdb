@@ -453,3 +453,61 @@ func TestPhoneJob_Fields(t *testing.T) {
 		t.Errorf("legacyJob.operatorPrefix = %q, want %q", legacyJob.operatorPrefix, "99")
 	}
 }
+
+// A node is called only inside the hours its flags declare, with a margin.
+func TestGetNodeAvailabilityHours(t *testing.T) {
+	tests := []struct {
+		flags    []string
+		callable []string
+		not      []string
+	}{
+		// A Moscow line that is a modem from 01:00 to 05:00 local time.
+		{[]string{"XX", "MO", "LO", "TWC"}, []string{"22:05", "00:00", "01:54", "02:35"}, []string{"22:00", "01:55", "12:00", "18:00"}},
+		{[]string{"XX"}, []string{"02:35", "03:24"}, []string{"02:30", "03:25", "12:00"}},
+		{[]string{"CM", "MO"}, []string{"00:00", "12:00"}, nil},
+	}
+	for _, tt := range tests {
+		avail := GetNodeAvailability(&NodeTarget{Phone: "74951234567", Zone: 2, Net: 5020, Node: 1, Flags: tt.flags})
+		check := func(at string, want bool) {
+			now, err := time.Parse("2006-01-02 15:04", "2026-12-17 "+at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := avail.IsCallableNow(now); got != want {
+				t.Errorf("%v at %s: callable %v, want %v", tt.flags, at, got, want)
+			}
+		}
+		for _, at := range tt.callable {
+			check(at, true)
+		}
+		for _, at := range tt.not {
+			check(at, false)
+		}
+	}
+}
+
+// A number is called only when every node listing it is online.
+func TestSharedNumberHours(t *testing.T) {
+	at := func(clock string) time.Time {
+		now, err := time.Parse("2006-01-02 15:04", "2026-12-17 "+clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return now
+	}
+	node := func(n int, flags ...string) NodeTarget {
+		return NodeTarget{Phone: "74951234567", Zone: 2, Net: 5020, Node: n, Flags: flags}
+	}
+	differ := groupByPhone([]NodeTarget{node(0, "TUD"), node(7, "CM")})
+	if len(differ) != 1 {
+		t.Fatalf("%d targets for one number", len(differ))
+	}
+	avail := GetNodeAvailability(&differ[0])
+	if avail.IsCallableNow(at("12:00")) || avail.IsCallableNow(at("21:00")) || !avail.IsCallableNow(at("03:00")) {
+		t.Error("nodes that disagree leave only the mail hour")
+	}
+	same := groupByPhone([]NodeTarget{node(0, "XX", "TUD"), node(7, "TUD")})
+	if avail := GetNodeAvailability(&same[0]); !avail.IsCallableNow(at("21:00")) || avail.IsCallableNow(at("12:00")) {
+		t.Error("nodes that agree keep their hours")
+	}
+}

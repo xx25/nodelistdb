@@ -6,12 +6,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	nodelist "github.com/xx25/go-nodelist"
 )
 
-var (
-	tflagRegex = regexp.MustCompile(`^T([A-Z]+)$`)
-	nnRegex    = regexp.MustCompile(`^#(\d{2})$`)
-)
+// mailPeriodRegex matches the mail period flags #nn and !nn, which may be
+// strung together ("#08#09").
+var mailPeriodRegex = regexp.MustCompile(`^(?:[#!]\d{2})+$`)
 
 type Parser struct {
 	defaultZone int
@@ -34,9 +35,16 @@ func (p *Parser) ParseNodeFlags(flags []string, zone int, phoneNumber string) (*
 	var hasZMH bool
 	var timWindows []TimeWindow
 
-	for _, flag := range flags {
-		flag = strings.TrimSpace(strings.ToUpper(flag))
+	for _, raw := range flags {
+		raw = strings.TrimSpace(raw)
 
+		// Before the case is folded: in Tyz it is the half hour.
+		if window := p.parseTFlag(raw); window != nil {
+			timWindows = append(timWindows, *window)
+			continue
+		}
+
+		flag := strings.ToUpper(raw)
 		if flag == "CM" {
 			availability.IsCM = true
 			continue
@@ -52,32 +60,21 @@ func (p *Parser) ParseNodeFlags(flags []string, zone int, phoneNumber string) (*
 			continue
 		}
 
-		if window := p.parseTFlag(flag); window != nil {
-			timWindows = append(timWindows, *window)
-			continue
-		}
+		timWindows = append(timWindows, p.parseMailPeriods(flag)...)
+	}
 
-		if window := p.parseNumberFlag(flag); window != nil {
-			timWindows = append(timWindows, *window)
-			continue
-		}
+	// A PSTN node without CM is online during its zone's mail hour whatever
+	// else it declares: the Tyz and #nn periods are in addition to ZMH
+	// (FTS-5001 sections 5.6 and 5.7, and the notes closing the nodelist).
+	// Without any of them, ZMH is all there is.
+	if !availability.IsCM && availability.HasPSTN && !hasZMH {
+		hasZMH = true
+		availability.IsDefaultZMH = len(timWindows) == 0
 	}
 
 	if hasZMH {
 		if zmhWindow := GetZMHWindow(zone); zmhWindow != nil {
 			timWindows = append(timWindows, *zmhWindow)
-		}
-	}
-
-	// Apply ZMH as default for non-CM PSTN nodes without explicit time windows.
-	// Per FidoNet standards (FRL-1017), nodes without CM and without Txx/#nn flags
-	// default to ZMH-only operation for PSTN calls.
-	// ICM nodes follow this rule for PSTN (ICM only affects IP availability).
-	// IP-only nodes (no phone number) don't need ZMH since it's a PSTN concept.
-	if !availability.IsCM && availability.HasPSTN && len(timWindows) == 0 {
-		if zmhWindow := GetZMHWindow(zone); zmhWindow != nil {
-			timWindows = append(timWindows, *zmhWindow)
-			availability.IsDefaultZMH = true
 		}
 	}
 
@@ -88,47 +85,58 @@ func (p *Parser) ParseNodeFlags(flags []string, zone int, phoneNumber string) (*
 	return availability, nil
 }
 
+// parseTFlag reads an online-time flag Tyz (FTS-5001 section 5.7, and the
+// letter table closing the nodelist): the node is online from the time of
+// letter y until the time of letter z, every day, in UTC. An upper case letter
+// is the full hour and a lower case one the half hour, so TuB is 20:30-01:00.
+// Anything else, the flags TEL and TCP included, gives nil.
 func (p *Parser) parseTFlag(flag string) *TimeWindow {
-	matches := tflagRegex.FindStringSubmatch(flag)
-	if len(matches) != 2 {
+	if len(flag) != 3 || flag[0] != 'T' || flag == "TEL" || flag == "TCP" {
 		return nil
 	}
-
-	letters := matches[1]
-	windows, err := ParseTIMSString(letters)
-	if err != nil || len(windows) == 0 {
+	from, ok1 := nodelist.OnlineTime(flag[1])
+	until, ok2 := nodelist.OnlineTime(flag[2])
+	if !ok1 || !ok2 || from == until {
 		return nil
 	}
-
-	merger := NewWindowMerger()
-	for _, w := range windows {
-		merger.AddWindow(*w)
+	start, err1 := time.Parse("2006-01-02 15:04", "2024-01-01 "+from)
+	end, err2 := time.Parse("2006-01-02 15:04", "2024-01-01 "+until)
+	if err1 != nil || err2 != nil {
+		return nil
 	}
-
-	merged := merger.Merge()
-	if len(merged) > 0 {
-		return &merged[0]
+	if end.Before(start) {
+		end = end.AddDate(0, 0, 1)
 	}
-
-	return nil
+	return &TimeWindow{StartUTC: start, EndUTC: end, Source: SourceTFlag, Days: allDays()}
 }
 
-func (p *Parser) parseNumberFlag(flag string) *TimeWindow {
-	matches := nnRegex.FindStringSubmatch(flag)
-	if len(matches) != 2 {
+// parseMailPeriods reads the mail period flags #nn and !nn: the hour that
+// begins at nn UTC, except that 02 is the Zone 2 mail hour, 02:30-03:30.
+func (p *Parser) parseMailPeriods(flag string) []TimeWindow {
+	if !mailPeriodRegex.MatchString(flag) {
 		return nil
 	}
-
-	hours, err := strconv.Atoi(matches[1])
-	if err != nil || hours < 0 || hours > 23 {
-		return nil
+	var windows []TimeWindow
+	for i := 0; i < len(flag); i += 3 {
+		hour, err := strconv.Atoi(flag[i+1 : i+3])
+		if err != nil || hour > 23 {
+			continue
+		}
+		start := time.Date(2024, 1, 1, hour, 0, 0, 0, time.UTC)
+		if hour == 2 {
+			start = start.Add(30 * time.Minute)
+		}
+		windows = append(windows, TimeWindow{
+			StartUTC: start, EndUTC: start.Add(time.Hour), Source: SourceNumber, Days: allDays(),
+		})
 	}
+	return windows
+}
 
-	return &TimeWindow{
-		StartUTC: time.Date(2024, 1, 1, hours, 0, 0, 0, time.UTC),
-		EndUTC:   time.Date(2024, 1, 1, hours+1, 0, 0, 0, time.UTC),
-		Source:   SourceNumber,
-		Days:     allDays(),
+func allDays() []time.Weekday {
+	return []time.Weekday{
+		time.Sunday, time.Monday, time.Tuesday, time.Wednesday,
+		time.Thursday, time.Friday, time.Saturday,
 	}
 }
 

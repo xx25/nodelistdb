@@ -2,87 +2,117 @@ package timeavail
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
 
-func TestParseTIMSLetter(t *testing.T) {
-	tests := []struct {
-		name      string
-		letter    rune
-		wantErr   bool
-		checkDays func([]time.Weekday) bool
-		checkTime func(TimeWindow) bool
-	}{
-		{
-			name:    "Letter A - Night (00:00-06:00)",
-			letter:  'A',
-			wantErr: false,
-			checkDays: func(days []time.Weekday) bool {
-				return len(days) == 7 // All days
-			},
-			checkTime: func(w TimeWindow) bool {
-				return w.StartUTC.Hour() == 0 && w.EndUTC.Hour() == 6
-			},
-		},
-		{
-			name:    "Letter T - Evening/Night (18:00-08:00)",
-			letter:  'T',
-			wantErr: false,
-			checkDays: func(days []time.Weekday) bool {
-				return len(days) == 7 // All days
-			},
-			checkTime: func(w TimeWindow) bool {
-				return w.StartUTC.Hour() == 18 && w.EndUTC.Hour() == 8
-			},
-		},
-		{
-			name:    "Letter W - Weekdays only",
-			letter:  'W',
-			wantErr: false,
-			checkDays: func(days []time.Weekday) bool {
-				return len(days) == 5 && !containsWeekend(days)
-			},
-			checkTime: func(w TimeWindow) bool {
-				return w.StartUTC.Hour() == 0 && w.EndUTC.Hour() == 23
-			},
-		},
-		{
-			name:    "Letter H - Weekends only",
-			letter:  'H',
-			wantErr: false,
-			checkDays: func(days []time.Weekday) bool {
-				return len(days) == 2 && containsWeekend(days)
-			},
-		},
-		{
-			name:    "Invalid letter",
-			letter:  '!',
-			wantErr: true,
-		},
+// The letter table of FTS-5001 section 5.7, which the nodelist reprints.
+func TestParseTFlagLetters(t *testing.T) {
+	p := NewParser(2)
+	for i := 0; i < 24; i++ {
+		for _, half := range []int{0, 30} {
+			letter := byte('A' + i)
+			if half != 0 {
+				letter = byte('a' + i)
+			}
+			want := fmt.Sprintf("%02d:%02d", i, half)
+			other := byte('A' + (i+12)%24)
+			if w := p.parseTFlag("T" + string([]byte{letter, other})); w == nil || w.StartUTC.Format("15:04") != want {
+				t.Errorf("T%c%c starts at %v, want %s", letter, other, w, want)
+			}
+			if w := p.parseTFlag("T" + string([]byte{other, letter})); w == nil || w.EndUTC.Format("15:04") != want {
+				t.Errorf("T%c%c ends at %v, want %s", other, letter, w, want)
+			}
+		}
 	}
+	for _, flag := range []string{"", "T", "TA", "TABC", "TEL", "TCP", "TAA", "T1B", "tAB", "XAB", "TRACE"} {
+		if w := p.parseTFlag(flag); w != nil {
+			t.Errorf("%q read as hours %s", flag, FormatTimeWindow(*w))
+		}
+	}
+}
 
+// When a node may be called, from flags as nodelists write them. Every minute
+// of the day is checked, so a window that is too wide fails as well.
+func TestCallableHours(t *testing.T) {
+	tests := []struct {
+		flags string
+		hours string // UTC, half-open
+	}{
+		{"CM,TWC", "00:00-24:00"},
+		{"XX", "02:30-03:30"},
+		{"XX,TEL", "02:30-03:30"},
+		{"TuB", "20:30-01:00 02:30-03:30"}, // the example in FTS-5001
+		{"XX,MO,LO,TWC", "22:00-02:00 02:30-03:30"},
+		{"XX,TVE", "21:00-04:00"},
+		{"MO,TAb", "00:00-01:30 02:30-03:30"},
+		{"XX,TTc", "19:00-03:30"},
+		{"XX,TTE", "19:00-04:00"},
+		{"XX,MO,TQd,U,NEC", "16:00-03:30"},
+		{"XX,TPA", "15:00-00:00 02:30-03:30"},
+		{"TMN,TAB", "00:00-01:00 02:30-03:30 12:00-13:00"},
+		{"#09", "02:30-03:30 09:00-10:00"},
+		{"!02#09", "02:30-03:30 09:00-10:00"},
+	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			window, err := ParseTIMSLetter(tt.letter)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("ParseTIMSLetter() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-			if !tt.wantErr {
-				if window == nil {
-					t.Error("ParseTIMSLetter() returned nil window")
-					return
-				}
-				if tt.checkDays != nil && !tt.checkDays(window.Days) {
-					t.Errorf("ParseTIMSLetter() days check failed for %c: got %v", tt.letter, window.Days)
-				}
-				if tt.checkTime != nil && !tt.checkTime(*window) {
-					t.Errorf("ParseTIMSLetter() time check failed for %c: start=%v, end=%v",
-						tt.letter, window.StartUTC, window.EndUTC)
+		avail, err := ParseAvailability(strings.Split(tt.flags, ","), 2, "+74951234567")
+		if err != nil {
+			t.Fatalf("%s: %v", tt.flags, err)
+		}
+		for m := 0; m < 24*60; m++ {
+			// 2024-01-05 is a Friday: the week's end must not matter.
+			for day := 5; day <= 8; day++ {
+				now := time.Date(2024, 1, day, m/60, m%60, 0, 0, time.UTC)
+				if got, want := avail.IsCallableNow(now), inHours(t, tt.hours, m); got != want {
+					t.Fatalf("%s at %s: callable %v, want %v", tt.flags, now.Format("Mon 15:04"), got, want)
 				}
 			}
-		})
+		}
+	}
+}
+
+func inHours(t *testing.T, hours string, minute int) bool {
+	t.Helper()
+	for _, span := range strings.Fields(hours) {
+		var h1, m1, h2, m2 int
+		if _, err := fmt.Sscanf(span, "%d:%d-%d:%d", &h1, &m1, &h2, &m2); err != nil {
+			t.Fatal(err)
+		}
+		from, until := h1*60+m1, h2*60+m2
+		if from < until && minute >= from && minute < until || from >= until && (minute >= from || minute < until) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestNarrowed(t *testing.T) {
+	avail, _ := ParseAvailability([]string{"TVA"}, 2, "+74951234567")
+	narrow := avail.Narrowed(5 * time.Minute)
+	for at, want := range map[string]bool{
+		"21:00": false, "21:04": false, "21:05": true, "23:54": true, "23:55": false, "00:00": false,
+		"02:30": false, "02:35": true, "03:24": true, "03:25": false,
+	} {
+		now, _ := time.Parse("2006-01-02 15:04", "2024-01-05 "+at)
+		if got := narrow.IsCallableNow(now); got != want {
+			t.Errorf("%s: callable %v, want %v", at, got, want)
+		}
+	}
+	if opening, _ := time.Parse("2006-01-02 15:04", "2024-01-05 21:00"); !avail.IsCallableNow(opening) {
+		t.Error("the original was changed")
+	}
+	// Mail hour is too short to give up 20 minutes at each end.
+	wide := avail.Narrowed(20 * time.Minute)
+	for at, want := range map[string]bool{"02:30": true, "03:29": true, "21:19": false, "21:20": true} {
+		now, _ := time.Parse("2006-01-02 15:04", "2024-01-05 "+at)
+		if got := wide.IsCallableNow(now); got != want {
+			t.Errorf("20 minutes, %s: callable %v, want %v", at, got, want)
+		}
+	}
+	cm, _ := ParseAvailability([]string{"CM"}, 2, "+74951234567")
+	if !cm.Narrowed(5 * time.Minute).IsCallableNow(time.Date(2024, 1, 5, 12, 0, 0, 0, time.UTC)) {
+		t.Error("a CM node must stay callable at any time")
 	}
 }
 
@@ -128,8 +158,8 @@ func TestParseAvailability(t *testing.T) {
 			windowCount: 1,
 		},
 		{
-			name:        "T-flag with single letter",
-			flags:       []string{"TA"},
+			name:        "T-flag",
+			flags:       []string{"TAG"},
 			zone:        2,
 			phoneNumber: "",
 			expectCM:    false,
@@ -139,7 +169,7 @@ func TestParseAvailability(t *testing.T) {
 		},
 		{
 			name:        "Multiple T-flags",
-			flags:       []string{"TA", "TB"},
+			flags:       []string{"TAB", "TBC"},
 			zone:        2,
 			phoneNumber: "",
 			windowCount: 1, // These get merged since they're consecutive
@@ -153,7 +183,7 @@ func TestParseAvailability(t *testing.T) {
 		},
 		{
 			name:        "Combined flags",
-			flags:       []string{"ZMH", "TA", "#09"},
+			flags:       []string{"ZMH", "TAB", "#09"},
 			zone:        2,
 			phoneNumber: "",
 			windowCount: 3,
@@ -396,16 +426,16 @@ func TestParseNumberFlag(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.flag, func(t *testing.T) {
-			window := parser.parseNumberFlag(tt.flag)
+			windows := parser.parseMailPeriods(tt.flag)
 			if tt.wantNil {
-				if window != nil {
-					t.Errorf("Expected nil window for %s, got %v", tt.flag, window)
+				if len(windows) != 0 {
+					t.Errorf("Expected no window for %s, got %v", tt.flag, windows)
 				}
 			} else {
-				if window == nil {
-					t.Errorf("Expected window for %s, got nil", tt.flag)
-				} else if window.StartUTC.Hour() != tt.wantHour {
-					t.Errorf("Start hour = %d, want %d", window.StartUTC.Hour(), tt.wantHour)
+				if len(windows) != 1 {
+					t.Errorf("Expected one window for %s, got %v", tt.flag, windows)
+				} else if windows[0].StartUTC.Hour() != tt.wantHour {
+					t.Errorf("Start hour = %d, want %d", windows[0].StartUTC.Hour(), tt.wantHour)
 				}
 			}
 		})
@@ -479,13 +509,13 @@ func TestZMHDefaultBehavior(t *testing.T) {
 			windowCount:   0,
 		},
 		{
-			name:          "Node with Txy flag - uses that window, not ZMH default",
-			flags:         []string{"TA"},
+			name:          "Node with Txy flag - that window and ZMH",
+			flags:         []string{"TAB"},
 			zone:          2,
 			phoneNumber:   "+1234567890",
-			expectZMH:     false,
+			expectZMH:     true, // the hours are in addition to ZMH
 			expectDefault: false,
-			windowCount:   1,
+			windowCount:   2,
 		},
 		{
 			name:          "Node with explicit ZMH flag - not a default",
@@ -528,12 +558,6 @@ func TestZMHDefaultBehavior(t *testing.T) {
 	}
 }
 
-// Helper functions
-func containsWeekend(days []time.Weekday) bool {
-	for _, day := range days {
-		if day == time.Saturday || day == time.Sunday {
-			return true
-		}
-	}
-	return false
+func weekdays() []time.Weekday {
+	return []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday}
 }

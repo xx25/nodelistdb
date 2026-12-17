@@ -76,6 +76,22 @@ func (na *NodeAvailability) IsCallableNow(now time.Time) bool {
 	return false
 }
 
+// Narrowed returns the availability with every window opening margin later and
+// closing margin earlier, so that a call placed at either edge still falls
+// inside the node's hours when its clock is off or the call takes a while. A
+// window too short to give that up is kept as it is.
+func (na *NodeAvailability) Narrowed(margin time.Duration) *NodeAvailability {
+	narrowed := *na
+	narrowed.Windows = make([]TimeWindow, len(na.Windows))
+	for i, w := range na.Windows {
+		if w.EndUTC.Sub(w.StartUTC) > 4*margin {
+			w.StartUTC, w.EndUTC = w.StartUTC.Add(margin), w.EndUTC.Add(-margin)
+		}
+		narrowed.Windows[i] = w
+	}
+	return &narrowed
+}
+
 func (tw *TimeWindow) IncludesDay(day time.Weekday) bool {
 	if len(tw.Days) == 0 {
 		return true

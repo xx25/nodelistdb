@@ -50,24 +50,12 @@ func (wm *WindowMerger) Merge() []TimeWindow {
 	return merged
 }
 
+// canMerge reports whether w1 and w2, sorted by start, form one period. Only
+// windows that touch may be joined: the hull of two separate ones would claim
+// the hours between them.
 func canMerge(w1, w2 TimeWindow) bool {
-	if w1.Source != w2.Source {
-		return false
-	}
-
-	if !daysOverlap(w1.Days, w2.Days) {
-		return false
-	}
-
-	if w1.EndUTC.After(w2.StartUTC) || w1.EndUTC.Equal(w2.StartUTC) {
-		return true
-	}
-
-	if w2.EndUTC.After(w1.StartUTC) || w2.EndUTC.Equal(w1.StartUTC) {
-		return true
-	}
-
-	return false
+	return w1.Source == w2.Source && sameDays(w1.Days, w2.Days) &&
+		!w1.EndUTC.Before(w2.StartUTC)
 }
 
 func mergeWindows(w1, w2 TimeWindow) TimeWindow {
@@ -81,61 +69,22 @@ func mergeWindows(w1, w2 TimeWindow) TimeWindow {
 		end = w2.EndUTC
 	}
 
-	days := mergeDays(w1.Days, w2.Days)
-
 	return TimeWindow{
 		StartUTC: start,
 		EndUTC:   end,
 		Source:   w1.Source,
-		Days:     days,
+		Days:     w1.Days,
 	}
 }
 
-func daysOverlap(days1, days2 []time.Weekday) bool {
-	if len(days1) == 0 || len(days2) == 0 {
-		return true
-	}
-
-	dayMap := make(map[time.Weekday]bool)
-	for _, d := range days1 {
-		dayMap[d] = true
-	}
-
-	for _, d := range days2 {
-		if dayMap[d] {
-			return true
+func sameDays(days1, days2 []time.Weekday) bool {
+	w1, w2 := TimeWindow{Days: days1}, TimeWindow{Days: days2}
+	for _, d := range allDays() {
+		if w1.IncludesDay(d) != w2.IncludesDay(d) {
+			return false
 		}
 	}
-
-	return false
-}
-
-func mergeDays(days1, days2 []time.Weekday) []time.Weekday {
-	if len(days1) == 0 {
-		return days2
-	}
-	if len(days2) == 0 {
-		return days1
-	}
-
-	dayMap := make(map[time.Weekday]bool)
-	for _, d := range days1 {
-		dayMap[d] = true
-	}
-	for _, d := range days2 {
-		dayMap[d] = true
-	}
-
-	result := make([]time.Weekday, 0, len(dayMap))
-	for d := range dayMap {
-		result = append(result, d)
-	}
-
-	sort.Slice(result, func(i, j int) bool {
-		return result[i] < result[j]
-	})
-
-	return result
+	return true
 }
 
 func OptimizeWindows(windows []TimeWindow) []TimeWindow {

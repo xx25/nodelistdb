@@ -390,6 +390,12 @@ func main() {
 	}
 	// Mode 2: Phone list mode - phones already set from config/CLI
 
+	// A node run dials its nodes only: were the filters below to leave none,
+	// GetPhones would fall back to a configured test.phone, which has no hours.
+	if len(filteredNodes) > 0 {
+		cfg.Test.Phone = ""
+	}
+
 	// Clamp -skip-days to valid range
 	if *skipDays > 90 {
 		*skipDays = 90

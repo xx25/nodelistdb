@@ -427,21 +427,39 @@ func UniquePhones(nodes []NodeTarget) []string {
 	return phones
 }
 
-// GetNodeAvailability parses time availability from a node's flags.
-// Returns nil on error (caller should treat as callable).
+// callWindowMargin keeps calls this far inside a node's hours at both ends:
+// its clock may be off, and a call that starts in time must also end in time.
+// Outside its hours a person may answer the line.
+const callWindowMargin = 5 * time.Minute
+
+// GetNodeAvailability returns the hours a node may be called, from its flags.
+// Flags that cannot be read leave the zone mail hour, never "any time", and so
+// do nodes that share the number but declare different hours: mail hour is the
+// one period they must all keep.
 func GetNodeAvailability(node *NodeTarget) *timeavail.NodeAvailability {
 	avail, err := timeavail.ParseAvailability(node.Flags, node.Zone, node.Phone)
-	if err != nil {
-		return nil
+	agreed := err == nil
+	for i := range node.SharedWith {
+		other, err := timeavail.ParseAvailability(node.SharedWith[i].Flags, node.SharedWith[i].Zone, node.Phone)
+		agreed = agreed && err == nil &&
+			timeavail.FormatAvailability(other) == timeavail.FormatAvailability(avail)
 	}
-	return avail
+	if !agreed {
+		avail = &timeavail.NodeAvailability{
+			Windows:      []timeavail.TimeWindow{*timeavail.GetZMHWindow(node.Zone)},
+			IsDefaultZMH: true,
+			HasPSTN:      true,
+			PhoneNumber:  node.Phone,
+		}
+	}
+	return avail.Narrowed(callWindowMargin)
 }
 
 // nodeCallSchedule pairs a node with its computed call schedule for sorting.
 type nodeCallSchedule struct {
 	node     NodeTarget
 	schedule *timeavail.CallSchedule
-	avail    *timeavail.NodeAvailability // nil = always callable
+	avail    *timeavail.NodeAvailability
 }
 
 // waitForCallWindow blocks until the target time or context cancellation,
@@ -490,13 +508,7 @@ func ScheduleNodes(ctx context.Context, nodes []NodeTarget, operatorsForPhone fu
 		var scheduled []nodeCallSchedule
 		for _, n := range nodes {
 			avail := GetNodeAvailability(&n)
-			var cs *timeavail.CallSchedule
-			if avail != nil {
-				cs = sched.GetNextCallTime(avail)
-			} else {
-				// No availability info = always callable
-				cs = &timeavail.CallSchedule{IsCallable: true, NextCall: now, Reason: "No time restrictions"}
-			}
+			cs := sched.GetNextCallTime(avail)
 			scheduled = append(scheduled, nodeCallSchedule{node: n, schedule: cs, avail: avail})
 		}
 
@@ -524,7 +536,8 @@ func ScheduleNodes(ctx context.Context, nodes []NodeTarget, operatorsForPhone fu
 			// Wait for call window if not currently callable
 			if !cs.IsCallable {
 				if cs.NextCall.IsZero() {
-					log.Warn("Node %s (%s): no call window found, calling anyway", n.Address(), n.SystemName)
+					log.Warn("Node %s (%s): no call window found, not calling", n.Address(), n.SystemName)
+					continue
 				} else {
 					waitDur := time.Until(cs.NextCall)
 					if waitDur > 0 {
@@ -573,6 +586,7 @@ func ScheduleNodes(ctx context.Context, nodes []NodeTarget, operatorsForPhone fu
 				nodeTarget:       &nodeCopy,
 				nodeAvailability: avail,
 			}
+			log.Info("Node %s: hours %s UTC", n.Address(), timeavail.FormatAvailability(avail))
 
 			select {
 			case jobs <- job:
