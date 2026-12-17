@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -25,7 +26,7 @@ type scriptedModem struct {
 	master *os.File
 
 	mu         sync.Mutex
-	dialResult string   // result code for every ATD
+	dialResult string   // result code for every ATD; empty = silence
 	report     string   // body of the reply to reportCommand
 	dials      []string // dial strings received
 	reports    int      // report commands received
@@ -67,8 +68,14 @@ func (sm *scriptedModem) serve() {
 	buf := make([]byte, 256)
 	for {
 		n, err := sm.master.Read(buf)
-		if err != nil {
+		if errors.Is(err, os.ErrClosed) {
 			return
+		}
+		if err != nil {
+			// EIO while nobody has the slave open: a modem outlives its port
+			// being closed and opened again.
+			time.Sleep(5 * time.Millisecond)
+			continue
 		}
 		for _, b := range buf[:n] {
 			if b != '\r' {
@@ -93,6 +100,9 @@ func (sm *scriptedModem) reply(cmd string) string {
 	switch {
 	case strings.HasPrefix(cmd, "ATD"):
 		sm.dials = append(sm.dials, cmd)
+		if sm.dialResult == "" {
+			return "" // takes the command and never answers it
+		}
 		return "\r\n" + sm.dialResult + "\r\n"
 	case cmd == scriptedReportCommand:
 		sm.reports++
@@ -268,5 +278,45 @@ func TestDialLoop_DoNotCallNumberIsNeverDialled(t *testing.T) {
 				t.Errorf("unexpected result flags: %+v", result)
 			}
 		})
+	}
+}
+
+// A modem that takes the dial command and then says nothing leaves the number
+// possibly ringing. That is one call and a failure, whatever the retry count:
+// the modem coming back must not dial it again.
+func TestDialLoop_SilentDialIsNotRepeated(t *testing.T) {
+	for name, run := range dialLoops {
+		for report, voice := range map[string]bool{otherReport: false, voiceReport: true} {
+			t.Run(fmt.Sprintf("%s voice=%v", name, voice), func(t *testing.T) {
+				sm, device := newScriptedModem(t, "", report)
+				cfg := scriptedModemConfig(device)
+				cfg.DialTimeout = Duration(time.Second)
+				m := openScriptedModem(t, cfg)
+
+				result := run(t, m, cfg, nil, 3)
+
+				if got := sm.dialCount(); got != 1 {
+					t.Errorf("number was dialled %d times, want exactly 1", got)
+				}
+				if result.success || result.windowClosed || result.cancelled {
+					t.Errorf("not a plain failure: %+v", result)
+				}
+				if !strings.Contains(result.dialError, "dial timeout") || result.voiceAnswered != voice {
+					t.Errorf("dialError = %q, voiceAnswered = %v (want %v)", result.dialError, result.voiceAnswered, voice)
+				}
+			})
+		}
+	}
+}
+
+// Only a fault known to come before the dial command may be dialled again.
+func TestMayHaveRung(t *testing.T) {
+	for reason, want := range map[string]bool{
+		"modem not open": false, "modem in data mode": false, "DSR low": false, "empty phone number": false,
+		"write error": true, "timeout": true, "no carrier detect": true, "unknown response: x": true, "": true,
+	} {
+		if got := mayHaveRung(&modem.DialResult{Error: reason}); got != want {
+			t.Errorf("%q: %v, want %v", reason, got, want)
+		}
 	}
 }

@@ -21,9 +21,25 @@ type recoverableModem interface {
 
 var _ recoverableModem = (*modem.Modem)(nil)
 
+// mayHaveRung reports whether a dial that returned an error had reached the
+// point of sending the dial command. Such a number may have rung, or may be
+// ringing still, so it must not be dialled again: that is a result, however
+// poor. Only errors known to come before the command are not.
+func mayHaveRung(result *modem.DialResult) bool {
+	if result == nil {
+		return false
+	}
+	switch result.Error {
+	case "modem not open", "modem in data mode", "DSR low", "empty phone number":
+		return false
+	}
+	return true
+}
+
 // recoverModem brings a modem back after a local fault (port closed, no reply
-// to AT commands). A dial error is such a fault, not a result for the node
-// being called, so the caller dials again once this returns true. It tries a
+// to AT commands). Such a fault before the dial command went out is not a
+// result for the node being called, so the caller dials again once this
+// returns true; after it, see mayHaveRung. It tries a
 // reset, then closing and reopening the port (with a USB reset for USB
 // modems), and keeps trying until the modem
 // answers or ctx is cancelled (false).

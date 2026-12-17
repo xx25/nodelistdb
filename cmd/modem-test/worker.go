@@ -486,7 +486,22 @@ func (w *ModemWorker) runTest(ctx context.Context, testNum int, phoneNumber stri
 			// A dial error is a fault of our own modem, not a result for this
 			// node: bring the modem back and dial again instead of recording
 			// a failure the node did not have.
-			if recoverModem(ctx, m, w.log.Info) {
+			// Not when the number may have rung already.
+			recovered := recoverModem(ctx, m, w.log.Info)
+			if mayHaveRung(result) {
+				report = failureReport{}
+				if recovered {
+					report = collectFailureReport(m, &cfg.ModemConfig, result.Error, w.log)
+				}
+				return testResult{
+					message:       msg,
+					dialTime:      result.DialTime,
+					dialError:     "DIAL ERROR - " + err.Error(),
+					voiceAnswered: report.voiceAnswered,
+					failureDetail: report.detail,
+				}
+			}
+			if recovered {
 				continue
 			}
 			return testResult{
