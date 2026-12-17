@@ -695,7 +695,7 @@ func (w *ModemWorker) runTest(ctx context.Context, testNum int, phoneNumber stri
 	w.log.EMSI("Starting handshake...")
 	conn := m.GetConn()
 	emsiCfg := emsi.DefaultConfig()
-	emsiCfg.Protocols = w.emsiConfig.Protocols
+	emsiCfg.Protocols = offeredProtocols(w.emsiConfig.Protocols)
 	if w.emsiConfig.InitialStrategy != "" {
 		emsiCfg.InitialStrategy = w.emsiConfig.InitialStrategy
 	}
@@ -719,7 +719,7 @@ func (w *ModemWorker) runTest(ctx context.Context, testNum int, phoneNumber stri
 	emsiStart := time.Now()
 	// We placed the call, so run the FSC-0056 calling side: EMSI_REQ from the
 	// answering mailer is met with EMSI_INQ before our EMSI_DAT.
-	emsiErr := session.HandshakeCaller()
+	emsiErr := checkNotEcho(session.HandshakeCaller(), session.GetRemoteInfo(), w.emsiConfig.OurAddress)
 	emsiTime := time.Since(emsiStart)
 
 	var testRes testResult
