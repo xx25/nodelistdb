@@ -15,10 +15,11 @@ import (
 
 // NodelistDBWriter submits test results to NodelistDB server
 type NodelistDBWriter struct {
-	client    *http.Client
-	baseURL   string
-	apiKey    string
-	batchSize int
+	client     *http.Client
+	baseURL    string
+	apiKey     string
+	batchSize  int
+	ourAddress string // what we announce in EMSI_DAT; the server knows an echo by it
 
 	batch      []nodelistDBResultRequest
 	batchMutex sync.Mutex
@@ -40,6 +41,7 @@ type nodelistDBResultRequest struct {
 	ResponseType     string   `json:"response_type,omitempty"`
 	SoftwareSource   string   `json:"software_source,omitempty"`
 	Error            string   `json:"error,omitempty"`
+	OurAddress       string   `json:"our_address,omitempty"`
 	ConnectSpeed     uint32   `json:"connect_speed,omitempty"`
 	ModemProtocol    string   `json:"modem_protocol,omitempty"`
 	PhoneDialed      string   `json:"phone_dialed,omitempty"`
@@ -121,9 +123,10 @@ type submitResultsResponse struct {
 	Error    string `json:"error,omitempty"`
 }
 
-// NewNodelistDBWriter creates a new NodelistDB results writer.
+// NewNodelistDBWriter creates a new NodelistDB results writer. ourAddress is
+// the address the tester announces; it goes out with every result.
 // Returns (nil, nil) when result submission is disabled by configuration.
-func NewNodelistDBWriter(cfg NodelistDBConfig) (*NodelistDBWriter, error) {
+func NewNodelistDBWriter(cfg NodelistDBConfig, ourAddress string) (*NodelistDBWriter, error) {
 	if !cfg.Submit || cfg.URL == "" {
 		return nil, nil
 	}
@@ -141,10 +144,11 @@ func NewNodelistDBWriter(cfg NodelistDBConfig) (*NodelistDBWriter, error) {
 		client: &http.Client{
 			Timeout: 30 * time.Second,
 		},
-		baseURL:   strings.TrimSuffix(cfg.URL, "/"),
-		apiKey:    cfg.APIKey,
-		batchSize: batchSize,
-		batch:     make([]nodelistDBResultRequest, 0, batchSize),
+		baseURL:    strings.TrimSuffix(cfg.URL, "/"),
+		apiKey:     cfg.APIKey,
+		ourAddress: ourAddress,
+		batchSize:  batchSize,
+		batch:      make([]nodelistDBResultRequest, 0, batchSize),
 	}
 
 	// Test connection with a health check
@@ -233,6 +237,7 @@ func (w *NodelistDBWriter) convertRecord(rec *TestRecord) nodelistDBResultReques
 		AddressValid:   validateModemAddress(rec.RemoteAddress, rec.NodeAddress),
 		ResponseType:   "", // Not tracked in CLI
 		Error:          recordError(rec),
+		OurAddress:     w.ourAddress,
 		ConnectSpeed:   uint32(rec.ConnectSpeed),
 		ModemProtocol:  rec.Protocol,
 		PhoneDialed:    rec.Phone,

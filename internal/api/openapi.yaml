@@ -2611,6 +2611,13 @@ components:
         error:
           type: string
           description: Omitted when empty.
+        our_address:
+          type: string
+          description: |
+            The address the tester announced in its own EMSI_DAT. A result
+            sent as a success whose far end names this address and no other
+            is the tester's own handshake returned by a login prompt or a
+            terminal; it is stored as a failed handshake. Omitted when empty.
         connect_speed:
           type: integer
           description: Omitted when empty.

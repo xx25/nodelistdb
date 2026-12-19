@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nodelistdb/internal/config"
@@ -73,6 +74,44 @@ func (h *ModemHandler) SubmitResultsDirect(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// echoError is the error stored for a handshake that returned our own data,
+// in the words modem-test uses for it.
+const echoError = "the far end echoed our own EMSI_DAT, no mailer answered"
+
+// isEchoedHandshake reports a session the tester had with itself: a login
+// prompt or a terminal behind the far modem returned our EMSI_DAT. The far end
+// then names one address, the one the tester announced; this is modem-test's
+// own rule. modem-test turns an echo down itself; a result from an upload made
+// afterwards, or from a tester that lost the check, still arrives as a
+// success. A result that does not say what the tester announced is left as it
+// came: nothing else in it tells our handshake from a node's.
+func isEchoedHandshake(result ModemTestResultRequest) bool {
+	ours := strings.TrimSpace(result.OurAddress)
+	return result.Success && ours != "" && len(result.Addresses) == 1 &&
+		strings.EqualFold(strings.TrimSpace(result.Addresses[0]), ours)
+}
+
+// withoutEcho keeps the call of an echoed handshake and drops the session it
+// never had: the identity in it is ours, not the node's.
+func withoutEcho(result ModemTestResultRequest) ModemTestResultRequest {
+	if !isEchoedHandshake(result) {
+		return result
+	}
+	logging.Warn("modem test result carries our own EMSI identity, stored as a failed handshake",
+		"zone", result.Zone, "net", result.Net, "node", result.Node, "mailer", result.MailerInfo)
+	result.Success = false
+	result.Error = echoError
+	result.SystemName = ""
+	result.MailerInfo = ""
+	result.Addresses = nil
+	result.AddressValid = false
+	result.ResponseType = ""
+	result.SoftwareSource = ""
+	result.RemoteLocation = ""
+	result.RemoteSysop = ""
+	return result
+}
+
 // baseModemResultInput creates a ModemTestResultInput with common fields.
 func baseModemResultInput(callerID, testSource string, result ModemTestResultRequest) *storage.ModemTestResultInput {
 	var testTime time.Time
@@ -120,6 +159,7 @@ func (h *ModemHandler) storeModemTestResultDirect(ctx context.Context, callerID 
 		return nil // Result storage not configured
 	}
 
+	result = withoutEcho(result)
 	input := baseModemResultInput(callerID, "cli", result)
 
 	// CLI-specific extended fields

@@ -24,6 +24,10 @@ type ModemTestResultRequest struct {
 	SoftwareSource string   `json:"software_source,omitempty"`
 	Error          string   `json:"error,omitempty"`
 
+	// The address the tester announced in its own EMSI_DAT. A far end that
+	// names this one and no other has returned our handshake.
+	OurAddress string `json:"our_address,omitempty"`
+
 	// Modem-specific fields
 	ConnectSpeed   uint32 `json:"connect_speed,omitempty"`
 	ModemProtocol  string `json:"modem_protocol,omitempty"`

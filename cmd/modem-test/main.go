@@ -266,7 +266,7 @@ func main() {
 		defer w.Close()
 		sinks = append(sinks, w)
 	}
-	if w, err := NewNodelistDBWriter(cfg.NodelistDB); err != nil {
+	if w, err := NewNodelistDBWriter(cfg.NodelistDB, cfg.EMSI.OurAddress); err != nil {
 		log.Warn("NodelistDB results writer unavailable: %v", err)
 	} else if w != nil {
 		log.Info("NodelistDB results writer enabled: %s", cfg.NodelistDB.URL)
