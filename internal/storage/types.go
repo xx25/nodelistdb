@@ -253,6 +253,21 @@ type ModemAccessibleNode struct {
 	TestSource          string    `json:"test_source"`
 }
 
+// BestSpeed is the speed to show for the call: the faster of the two
+// directions of the link (they differ on a V.90 call, where one side sends
+// at up to 56000 and the other at up to 33600), or the CONNECT speed when
+// the modem reported no line statistics.
+func (n ModemAccessibleNode) BestSpeed() uint32 {
+	speed := n.ModemTxSpeed
+	if n.ModemRxSpeed > speed {
+		speed = n.ModemRxSpeed
+	}
+	if speed == 0 {
+		speed = n.ModemConnectSpeed
+	}
+	return speed
+}
+
 // ModemNoAnswerNode represents a node that was tested via modem but never answered
 // Used for the PSTN No Answer analytics report showing nodes that are always unreachable
 type ModemNoAnswerNode struct {

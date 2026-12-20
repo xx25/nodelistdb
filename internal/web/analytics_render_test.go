@@ -153,3 +153,52 @@ func TestAnalyticsEmptyStateRenders(t *testing.T) {
 		}
 	}
 }
+
+// The PSTN page shows the faster direction of a link, in the table and in the
+// speed tiers: on a V.90 call the caller may send at 33600 and receive at 56000.
+func TestPSTNAccessibleShowsTheFasterDirection(t *testing.T) {
+	nodes := []storage.ModemAccessibleNode{
+		{Zone: 2, Net: 5020, Node: 2021, Address: "2:5020/2021", ModemConnectSpeed: 56000, ModemTxSpeed: 33600, ModemRxSpeed: 56000},
+		{Zone: 2, Net: 371, Node: 52, Address: "2:371/52", ModemConnectSpeed: 28800, ModemTxSpeed: 50667, ModemRxSpeed: 28800},
+		{Zone: 1, Net: 1, Node: 130, Address: "1:1/130", ModemConnectSpeed: 14400},
+		{Zone: 2, Net: 5020, Node: 101, Address: "2:5020/101", ModemConnectSpeed: 1200, ModemTxSpeed: 1200, ModemRxSpeed: 1200},
+	}
+	for i, want := range []uint32{56000, 50667, 14400, 1200} {
+		if got := nodes[i].BestSpeed(); got != want {
+			t.Errorf("%s: speed %d, want %d", nodes[i].Address, got, want)
+		}
+	}
+	tiers := map[string]int{}
+	for _, tier := range computeModemAccessibleStats(nodes).SpeedTiers {
+		tiers[tier.Tier] = tier.Count
+	}
+	if tiers["28800+"] != 2 || tiers["14400"] != 1 || tiers["300-2400"] != 1 {
+		t.Errorf("speed tiers %v", tiers)
+	}
+
+	s := newTestServer(t, nil)
+	var buf strings.Builder
+	data := struct {
+		Title            string
+		ActivePage       string
+		Version          string
+		Nodes            []storage.ModemAccessibleNode
+		Stats            ModemAccessibleSummaryStats
+		Days             int
+		Limit            int
+		IncludeZeroNodes bool
+		Error            error
+	}{Title: "PSTN", ActivePage: "analytics", Nodes: nodes, Stats: computeModemAccessibleStats(nodes), Days: 30, Limit: 100}
+	if err := s.templates["pstn_accessible_analytics"].Execute(&buf, data); err != nil {
+		t.Fatalf("rendering: %v", err)
+	}
+	page := buf.String()
+	for _, want := range []string{`data-value="56000">56000 bps`, `data-value="50667">50667 bps`, `data-value="14400">14400 bps`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, `data-value="33600"`) || strings.Contains(page, `data-value="28800"`) {
+		t.Errorf("page shows the slower direction of the V.90 call")
+	}
+}

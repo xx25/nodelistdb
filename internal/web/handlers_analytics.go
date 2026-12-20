@@ -929,11 +929,8 @@ func computeModemAccessibleStats(nodes []storage.ModemAccessibleNode) ModemAcces
 	for _, n := range nodes {
 		zoneMap[n.Zone]++
 
-		// Speed tier classification (prefer real TX speed from line stats, fall back to connect speed)
-		speed := n.ModemTxSpeed
-		if speed == 0 {
-			speed = n.ModemConnectSpeed
-		}
+		// Speed tier classification: the faster direction of the link, as the table shows it
+		speed := n.BestSpeed()
 		switch {
 		case speed >= 28800:
 			speedMap["28800+"]++
