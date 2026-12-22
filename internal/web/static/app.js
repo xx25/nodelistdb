@@ -3,7 +3,9 @@ document.addEventListener('DOMContentLoaded', function() {
     // Auto-focus first input on search page
     const firstInput = document.querySelector('input[type="number"], input[type="text"]');
     if (firstInput) {
-        firstInput.focus();
+        // The results come before the form when a search is opened from a link,
+        // and focusing would scroll past them.
+        firstInput.focus({ preventScroll: true });
     }
     
     // Handle full address input
