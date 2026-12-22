@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nodelistdb/internal/database"
@@ -21,8 +22,12 @@ func (s *Server) SearchHandler(w http.ResponseWriter, r *http.Request) {
 	var sysopName string
 	isRootPage := r.URL.Path == "/"
 
-	// Only perform search on POST
-	if r.Method == "POST" {
+	// The form posts. A sysop search can also be linked to, as
+	// /search?sysop_name=Tom+Jennings, so that other sites can point at a
+	// person's nodes.
+	sysopLink := r.Method == http.MethodGet && !isRootPage && strings.TrimSpace(r.URL.Query().Get("sysop_name")) != ""
+
+	if r.Method == "POST" || sysopLink {
 		if err := r.ParseForm(); err != nil {
 			searchErr = fmt.Errorf("Failed to parse form: %v", err)
 		} else {
