@@ -22,6 +22,7 @@ const (
 	Format1990                       // XA, MO, basic flags
 	Format2000                       // Internet flags introduced
 	Format2020                       // Modern complex flags
+	Format1984                       // before the comma format (early.go)
 )
 
 // ParseResult contains the parsed nodes and metadata
@@ -176,6 +177,19 @@ func (p *Parser) ParseFileWithCRC(filePath string) (*ParseResult, error) {
 	nodes, points, nodelistDate, dayNumber, fileCRC, err := p.parseFileContent(reader, filePath, zone, estimatedNodes)
 	if err != nil {
 		return nil, err
+	}
+
+	// No entry at all: it may be a list from before the format this reads
+	if len(nodes) == 0 && len(points) == 0 {
+		early, err := p.parseEarlyList(filePath)
+		if err != nil {
+			return nil, err
+		}
+		if early != nil {
+			p.DetectedFormat = Format1984
+			nodes, fileCRC = early.nodes, early.crc
+			nodelistDate, dayNumber = early.date, early.date.YearDay()
+		}
 	}
 
 	// Fallback: extract date from filename if not found in header

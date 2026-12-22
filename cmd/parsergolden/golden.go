@@ -91,6 +91,8 @@ type row struct {
 
 func formatName(f parser.NodelistFormat) string {
 	switch f {
+	case parser.Format1984:
+		return "1984"
 	case parser.Format1986:
 		return "1986"
 	case parser.Format1990:
