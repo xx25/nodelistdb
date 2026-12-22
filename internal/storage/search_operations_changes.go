@@ -87,13 +87,7 @@ func (so *SearchOperations) computeNodeChanges(ctx context.Context, history []da
 		// Check if node was removed (gap in dates)
 		if !so.isConsecutiveNodelist(prev.NodelistDate, curr.NodelistDate, allDates) {
 			// Node was removed and then re-added
-			changes = append(changes, database.NodeChange{
-				Date:       so.getNextNodelistDate(ctx, prev.NodelistDate, domain),
-				DayNumber:  so.getNextDayNumber(prev.DayNumber),
-				ChangeType: "removed",
-				Changes:    make(map[string]string),
-				OldNode:    prev,
-			})
+			changes = append(changes, removedFrom(so.getNextNodelistDate(ctx, prev.NodelistDate, domain), prev))
 
 			changes = append(changes, database.NodeChange{
 				Date:       curr.NodelistDate,
@@ -131,13 +125,7 @@ func (so *SearchOperations) computeNodeChanges(ctx context.Context, history []da
 	}
 	lastNode := &history[len(history)-1]
 	if !so.isCurrentlyActive(ctx, lastNode, domain) {
-		changes = append(changes, database.NodeChange{
-			Date:       so.getNextNodelistDate(ctx, lastNode.NodelistDate, domain),
-			DayNumber:  so.getNextDayNumber(lastNode.DayNumber),
-			ChangeType: "removed",
-			Changes:    make(map[string]string),
-			OldNode:    lastNode,
-		})
+		changes = append(changes, removedFrom(so.getNextNodelistDate(ctx, lastNode.NodelistDate, domain), lastNode))
 	}
 
 	return changes, nil
@@ -271,10 +259,16 @@ func (so *SearchOperations) getNextNodelistDate(ctx context.Context, afterDate t
 	return nextDate
 }
 
-// getNextDayNumber calculates the next day number
-func (so *SearchOperations) getNextDayNumber(afterDay int) int {
-	// Simple increment, could be improved with actual lookup
-	return afterDay + 7
+// removedFrom is the change of a node that is gone from the nodelist of the
+// given date. A nodelist's number is its day of the year.
+func removedFrom(date time.Time, node *database.Node) database.NodeChange {
+	return database.NodeChange{
+		Date:       date,
+		DayNumber:  date.YearDay(),
+		ChangeType: "removed",
+		Changes:    make(map[string]string),
+		OldNode:    node,
+	}
 }
 
 // isCurrentlyActive checks if a node is currently active in the latest nodelist

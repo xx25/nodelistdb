@@ -65,3 +65,27 @@ func TestNodeTimelineSurvivesTheCache(t *testing.T) {
 		t.Errorf("changes lost: %+v", out.Changes)
 	}
 }
+
+// The nodelist a node is gone from has the number of its own date. It was
+// taken for the number of the one before and seven, which is another list
+// after a gap and none at all after New Year.
+func TestRemovedFromNamesTheRightNodelist(t *testing.T) {
+	last := database.Node{Zone: 1, Net: 1, Node: 357}
+	for _, tc := range []struct {
+		date string
+		day  int
+	}{
+		{"1986-06-13", 164}, // the next list after that of day 136, 1985
+		{"1985-01-04", 4},   // the next after day 363
+		{"2024-12-31", 366},
+	} {
+		date, err := time.Parse(time.DateOnly, tc.date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := removedFrom(date, &last)
+		if got.DayNumber != tc.day || !got.Date.Equal(date) || got.ChangeType != "removed" || got.OldNode != &last {
+			t.Errorf("%s: %+v, want day %d", tc.date, got, tc.day)
+		}
+	}
+}
