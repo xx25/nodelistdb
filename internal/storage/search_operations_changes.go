@@ -74,6 +74,7 @@ func (so *SearchOperations) computeNodeChanges(ctx context.Context, history []da
 	})
 
 	// Track changes between consecutive entries
+	since := 0 // where the node was last added
 	for i := 1; i < len(history); i++ {
 		prev := &history[i-1]
 		curr := &history[i]
@@ -101,11 +102,14 @@ func (so *SearchOperations) computeNodeChanges(ctx context.Context, history []da
 				Changes:    make(map[string]string),
 				NewNode:    curr,
 			})
+			since = i
 			continue
 		}
 
 		// Detect field changes
-		fieldChanges := so.detectFieldChanges(prev, curr)
+		before := *prev
+		before.SysopName = lastSysopNamed(history[since:i])
+		fieldChanges := so.detectFieldChanges(&before, curr)
 
 		if len(fieldChanges) > 0 {
 			changes = append(changes, database.NodeChange{
@@ -139,6 +143,18 @@ func (so *SearchOperations) computeNodeChanges(ctx context.Context, history []da
 	return changes, nil
 }
 
+// lastSysopNamed returns the sysop in the last entry that has one. The lists of
+// 1985 name no sysops, and one who took over meanwhile is a change from the
+// sysop before them.
+func lastSysopNamed(history []database.Node) string {
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].SysopName != "" {
+			return history[i].SysopName
+		}
+	}
+	return ""
+}
+
 // detectFieldChanges analyzes two consecutive node entries for changes
 func (so *SearchOperations) detectFieldChanges(prev, curr *database.Node) map[string]string {
 	fieldChanges := make(map[string]string)
@@ -152,7 +168,8 @@ func (so *SearchOperations) detectFieldChanges(prev, curr *database.Node) map[st
 	if prev.Location != curr.Location {
 		fieldChanges["location"] = fmt.Sprintf("%s → %s", prev.Location, curr.Location)
 	}
-	if prev.SysopName != curr.SysopName {
+	// The lists of 1985 name no sysops, which does not mean the node had none.
+	if prev.SysopName != curr.SysopName && prev.SysopName != "" && curr.SysopName != "" {
 		fieldChanges["sysop"] = fmt.Sprintf("%s → %s", prev.SysopName, curr.SysopName)
 	}
 	if prev.Phone != curr.Phone {

@@ -488,7 +488,8 @@ func (ao *AnalyticsOperations) GetOnThisDayNodes(ctx context.Context, month, day
 					nodelist_date
 				) as raw_line
 			FROM nodes
-			WHERE 1 = 1 %s
+			-- the lists of 1985 name no sysops
+			WHERE sysop_name != '' %s
 			GROUP BY domain, zone, net, node, sysop_name
 		)
 		SELECT

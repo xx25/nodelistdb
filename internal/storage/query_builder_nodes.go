@@ -580,7 +580,8 @@ func (qb *QueryBuilder) NodeSummarySearchSQL(activeOnly bool) string {
 
 // UniqueSysopsSQL returns SQL for getting unique sysops with statistics
 func (qb *QueryBuilder) UniqueSysopsSQL() string {
-	// ClickHouse-compatible unique sysops query
+	// ClickHouse-compatible unique sysops query. The lists of 1985 name no
+	// sysops, and that is not one sysop with all their nodes.
 	return `
 		WITH sysop_stats AS (
 			SELECT
@@ -591,6 +592,7 @@ func (qb *QueryBuilder) UniqueSysopsSQL() string {
 				MAX(nodelist_date) as last_seen,
 				arraySort(arrayDistinct(groupArray(zone))) as zones
 			FROM nodes
+			WHERE sysop_name != ''
 			GROUP BY sysop_name
 		)
 		SELECT
@@ -619,7 +621,7 @@ func (qb *QueryBuilder) UniqueSysopsWithFilterSQL() string {
 				MAX(nodelist_date) as last_seen,
 				arraySort(arrayDistinct(groupArray(zone))) as zones
 			FROM nodes
-			WHERE replaceAll(sysop_name, '_', ' ') ILIKE concat('%', replaceAll(?, '_', ' '), '%')
+			WHERE sysop_name != '' AND replaceAll(sysop_name, '_', ' ') ILIKE concat('%', replaceAll(?, '_', ' '), '%')
 			GROUP BY sysop_name
 		)
 		SELECT
