@@ -13,6 +13,9 @@
 {{end}}
 
 {{define "content"}}
+{{/* A visitor who followed a link came for the results, so those go first. */}}
+{{if .SysopLink}}{{template "search_results" .}}{{end}}
+
 <section class="search-layout">
     <div class="card search-card">
         <div class="section-heading">
@@ -108,6 +111,10 @@
     </aside>
 </section>
 
+{{if not .SysopLink}}{{template "search_results" .}}{{end}}
+{{end}}
+
+{{define "search_results"}}
 {{if .Error}}
 <div class="alert alert-error">
     <strong>Error:</strong> {{.Error}}

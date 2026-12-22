@@ -95,6 +95,7 @@ func (s *Server) SearchHandler(w http.ResponseWriter, r *http.Request) {
 		Count      int
 		Error      error
 		SysopName  string
+		SysopLink  bool
 		IsRootPage bool
 		Version    string
 	}{
@@ -106,6 +107,7 @@ func (s *Server) SearchHandler(w http.ResponseWriter, r *http.Request) {
 		Count:      count,
 		Error:      searchErr,
 		SysopName:  sysopName,
+		SysopLink:  sysopLink,
 		IsRootPage: isRootPage,
 		Version:    version.GetVersionInfo(),
 	}

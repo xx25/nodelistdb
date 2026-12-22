@@ -78,6 +78,17 @@ func TestSearchSysopLink(t *testing.T) {
 			if tc.sysop != "" && !strings.Contains(rec.Body.String(), "Nodes operated by "+tc.sysop) {
 				t.Error("page does not show the results")
 			}
+			// Results lead the page only for a visitor who followed a link.
+			if tc.sysop != "" {
+				page := rec.Body.String()
+				if n := strings.Count(page, "Nodes operated by"); n != 1 {
+					t.Errorf("results shown %d times", n)
+				}
+				first := strings.Index(page, "Nodes operated by") < strings.Index(page, `id="full_address"`)
+				if want := tc.method == "GET"; first != want {
+					t.Errorf("results before the form: %v, want %v", first, want)
+				}
+			}
 		})
 	}
 }
