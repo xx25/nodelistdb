@@ -3,9 +3,9 @@ info:
   title: NodelistDB API
   description: |
     NodelistDB is a comprehensive API for accessing historical FTN nodelist
-    data: every FidoNet nodelist since 1986, other FTN networks (fsxNet, ...),
-    pointlists (FTS-5002), and what the testing daemon found when it called
-    each node.
+    data: every FidoNet nodelist since October 1986 and the few that survive
+    from November 1984 on, other FTN networks (fsxNet, ...), pointlists
+    (FTS-5002), and what the testing daemon found when it called each node.
 
     ## Features
     - **Node search**: find nodes by zone, net, node number, system name,
