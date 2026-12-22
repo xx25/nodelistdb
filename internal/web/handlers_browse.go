@@ -55,6 +55,14 @@ type browseData struct {
 	PointCounts map[int]uint64
 }
 
+// FieldColumns reports whether the nodes get a column for each field beside
+// the nodelist line. The lists before October 1986 are not in the comma
+// format, and their lines do not show where a name ends and the city begins.
+// In the lists since then the line says it all.
+func (d browseData) FieldColumns() bool {
+	return d.ActualDate != "" && d.ActualDate < "1986-10"
+}
+
 // resolveBrowseDate reads the optional ?date= query parameter and returns the
 // nearest available nodelist date within the selected network. With no
 // parameter it returns the network's latest date.

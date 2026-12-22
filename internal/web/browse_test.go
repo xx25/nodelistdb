@@ -82,3 +82,53 @@ func TestBrowseTemplateRenders(t *testing.T) {
 		})
 	}
 }
+
+// A line of a list before the comma format is hard to tell apart, so its
+// fields have columns. Later lines have them between commas, and columns
+// would only repeat them.
+func TestBrowseShowsFieldsOfEarlyLists(t *testing.T) {
+	s, err := New(nil, TemplatesFS, StaticFS)
+	if err != nil {
+		t.Fatalf("loading templates: %v", err)
+	}
+	for _, tc := range []struct {
+		date, sysop, line string
+		cells             []string
+		columns           bool
+	}{
+		{"1984-12-28", "Ann_Able", "7. Test_BBS Springfield, MO Ann Able (314)-555-0107",
+			[]string{"Test BBS", "Springfield MO", "Ann Able", "1-314-555-0107"}, true},
+		{"1985-02-08", "", "007     25  1200    Test_BBS        1-314-555-0107    Springfield....MO",
+			[]string{"Test BBS", "Springfield MO", "<em>-</em>", "1-314-555-0107"}, true},
+		{"1986-10-03", "Ann_Able", ",7,Test_BBS,Springfield_MO,Ann_Able,1-314-555-0107,1200,", nil, false},
+	} {
+		t.Run(tc.date, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := s.templates["browse"].Execute(&buf, &browseData{
+				Level: "nodes", Zone: 1, Net: 1, ActualDate: tc.date,
+				Nodes: []database.Node{{
+					Zone: 1, Net: 1, Node: 7, NodeType: "Node", SystemName: "Test_BBS",
+					Location: "Springfield_MO", SysopName: tc.sysop, Phone: "1-314-555-0107", RawLine: tc.line,
+				}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			page := buf.String()
+			assertTablesWrapped(t, page)
+			if !strings.Contains(page, ">"+tc.line+"</td>") {
+				t.Error("the line as published is missing")
+			}
+			if got := strings.Contains(page, ">Sysop</th>"); got != tc.columns {
+				t.Errorf("columns for the fields: %t, want %t", got, tc.columns)
+			}
+			for _, cell := range tc.cells {
+				if !strings.Contains(page, ">"+cell+"</td>") {
+					t.Errorf("no cell with %q", cell)
+				}
+			}
+			if head, body := strings.Count(page, "</th>"), strings.Count(page, "</td>"); head != body {
+				t.Errorf("%d headings over %d cells", head, body)
+			}
+		})
+	}
+}
