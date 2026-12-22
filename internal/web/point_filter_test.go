@@ -33,6 +33,9 @@ func TestBuildPointFilterFromFormTextMinLength(t *testing.T) {
 		{"wildcard between long runs searches", url.Values{"system_name": {"ab%cdef"}}, true},
 		{"underscore breaks system-name runs", url.Values{"system_name": {"a_b"}}, false},
 		{"underscore is literal in sysop terms", url.Values{"sysop_name": {"J_D"}}, true},
+		{"space breaks system-name runs", url.Values{"system_name": {"a b"}}, false},
+		{"space between long runs searches", url.Values{"location": {"New York"}}, true},
+		{"space is literal in sysop terms", url.Values{"sysop_name": {"J D"}}, true},
 	}
 
 	for _, tc := range cases {

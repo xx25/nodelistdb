@@ -264,3 +264,36 @@ func TestNodeFilterFieldsAreClassified(t *testing.T) {
 		}
 	}
 }
+
+// A name is stored as San_Francisco_CA and typed as San Francisco. Every
+// search by a name has to find it, whichever builder makes its query.
+func TestSearchesFindNamesTypedWithSpaces(t *testing.T) {
+	for typed, want := range map[string]string{
+		"San Francisco":    "%San_Francisco%",
+		"San_Francisco":    "%San_Francisco%",
+		" San  Francisco ": "%San_Francisco%",
+		"Moscow":           "%Moscow%",
+		"  ":               "%  %", // no name has spaces
+	} {
+		node := database.NodeFilter{SystemName: &typed, Location: &typed, SysopName: &typed}
+		_, _, _, nodeArgs := NewQueryBuilder().buildFilterConditions(node)
+		_, _, _, pointArgs := NewQueryBuilder().BuildPointFilterConditions(database.PointFilter{SystemName: &typed, Location: &typed})
+		summary := (&SearchOperations{}).buildNodeSummaryArgs(database.NodeFilter{SystemName: &typed, Location: &typed})
+		for what, args := range map[string]struct {
+			got  []any
+			want int
+		}{
+			"nodes": {nodeArgs, 3}, "points": {pointArgs, 2}, "node summaries": {summary, 4},
+		} {
+			found := 0
+			for _, arg := range args.got {
+				if arg == want {
+					found++
+				}
+			}
+			if found != args.want {
+				t.Errorf("%q in %s: %q among the arguments %d times, want %d: %q", typed, what, want, found, args.want, args.got)
+			}
+		}
+	}
+}

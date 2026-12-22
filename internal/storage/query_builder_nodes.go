@@ -339,6 +339,19 @@ func (qb *QueryBuilder) BuildFTSQuery(filter database.NodeFilter) (string, []int
 	return query, args, true
 }
 
+// containsPattern is the LIKE pattern for a text anywhere in a name. Names are
+// stored with underscores for the spaces, as the nodelist has them, while
+// people type spaces. An underscore in a pattern stands for any one
+// character, so it finds a name written either way.
+func containsPattern(text string) string {
+	// Nothing but spaces stays as it is, and matches nothing: as a pattern of
+	// underscores it would match every name.
+	if words := strings.Fields(text); len(words) > 0 {
+		text = strings.Join(words, "_")
+	}
+	return "%" + text + "%"
+}
+
 // buildFilterConditions splits a NodeFilter into identity and attribute
 // predicates, mirroring BuildPointFilterConditions.
 //
@@ -385,17 +398,17 @@ func (qb *QueryBuilder) buildFilterConditions(filter database.NodeFilter) (ident
 	if filter.SystemName != nil {
 		// Use ILIKE for case-insensitive matching - performs as well as materialized columns
 		attrs = append(attrs, "system_name ILIKE ?")
-		attrArgs = append(attrArgs, "%"+*filter.SystemName+"%")
+		attrArgs = append(attrArgs, containsPattern(*filter.SystemName))
 	}
 	if filter.Location != nil {
 		// Use ILIKE for case-insensitive matching - performs as well as materialized columns
 		attrs = append(attrs, "location ILIKE ?")
-		attrArgs = append(attrArgs, "%"+*filter.Location+"%")
+		attrArgs = append(attrArgs, containsPattern(*filter.Location))
 	}
 	if filter.SysopName != nil {
 		// Use ILIKE for case-insensitive matching - performs as well as materialized columns
 		attrs = append(attrs, "sysop_name ILIKE ?")
-		attrArgs = append(attrArgs, "%"+*filter.SysopName+"%")
+		attrArgs = append(attrArgs, containsPattern(*filter.SysopName))
 	}
 	if filter.NodeType != nil {
 		attrs = append(attrs, "node_type = ?")

@@ -259,11 +259,11 @@ func (qb *QueryBuilder) BuildPointFilterConditions(filter database.PointFilter) 
 	// match case-insensitively.
 	if filter.SystemName != nil && *filter.SystemName != "" {
 		attrs = append(attrs, "lowerUTF8(system_name) LIKE lowerUTF8(?)")
-		attrArgs = append(attrArgs, "%"+*filter.SystemName+"%")
+		attrArgs = append(attrArgs, containsPattern(*filter.SystemName))
 	}
 	if filter.Location != nil && *filter.Location != "" {
 		attrs = append(attrs, "lowerUTF8(location) LIKE lowerUTF8(?)")
-		attrArgs = append(attrArgs, "%"+*filter.Location+"%")
+		attrArgs = append(attrArgs, containsPattern(*filter.Location))
 	}
 	if filter.SysopName != nil && *filter.SysopName != "" {
 		// Sysop names store spaces as underscores; match either form.

@@ -96,14 +96,14 @@ func (so *SearchOperations) buildNodeSummaryArgs(filter database.NodeFilter) []i
 	}
 
 	if filter.SystemName != nil {
-		pattern := "%" + *filter.SystemName + "%"
+		pattern := containsPattern(*filter.SystemName)
 		args = append(args, pattern, pattern)
 	} else {
 		args = append(args, nil, nil)
 	}
 
 	if filter.Location != nil {
-		pattern := "%" + *filter.Location + "%"
+		pattern := containsPattern(*filter.Location)
 		args = append(args, pattern, pattern)
 	} else {
 		args = append(args, nil, nil)

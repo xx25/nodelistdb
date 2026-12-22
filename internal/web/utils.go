@@ -139,12 +139,12 @@ const pointTextSearchMinLen = 3
 // needs a run of at least pointTextSearchMinLen literal code points between
 // wildcards ("Мо" is 4 bytes but 2 code points; "%zz" has no 3-run).
 // underscoreIsWildcard says whether '_' reaches LIKE as a wildcard: true for
-// system/location (the raw term is embedded in the pattern), false for the
-// sysop field, whose SQL rewrites '_' to a literal space first.
+// system/location, where a space becomes one too (storage.containsPattern),
+// false for the sysop field, whose SQL rewrites '_' to a literal space first.
 func pointTextTermIndexable(term string, underscoreIsWildcard bool) bool {
 	run := 0
 	for _, r := range term {
-		if r == '%' || (underscoreIsWildcard && r == '_') {
+		if r == '%' || (underscoreIsWildcard && (r == '_' || r == ' ')) {
 			run = 0
 			continue
 		}
